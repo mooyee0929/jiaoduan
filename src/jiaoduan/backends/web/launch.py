@@ -97,6 +97,22 @@ def _high_fd(fd: int) -> int:
     return copy
 
 
+FileAction = tuple[int, int, str, int, int] | tuple[int, int, int]
+
+
+def spawn_detached(binary: str, args: list[str], file_actions: list[FileAction]) -> int:
+    """Start ``binary`` outside this process's session, so terminal signals do not reach it.
+
+    Some Python builds (the standalone ones uv installs on Linux) cannot ask posix_spawn for
+    a new session; a new process group is the closest they offer and keeps Ctrl-C away too.
+    """
+    env = dict(os.environ)
+    try:
+        return os.posix_spawn(binary, args, env, file_actions=file_actions, setsid=True)
+    except NotImplementedError:
+        return os.posix_spawn(binary, args, env, file_actions=file_actions, setpgroup=0)
+
+
 async def launch_chrome(
     profile: Path,
     *,
@@ -115,18 +131,16 @@ async def launch_chrome(
     command_read, command_write = (_high_fd(fd) for fd in os.pipe())
     reply_read, reply_write = (_high_fd(fd) for fd in os.pipe())
     devnull = "/dev/null"
-    pid = os.posix_spawn(
+    pid = spawn_detached(
         binary,
         args,
-        dict(os.environ),
-        file_actions=[
+        [
             (os.POSIX_SPAWN_OPEN, 0, devnull, os.O_RDONLY, 0),
             (os.POSIX_SPAWN_OPEN, 1, devnull, os.O_WRONLY, 0),
             (os.POSIX_SPAWN_OPEN, 2, devnull, os.O_WRONLY, 0),
             (os.POSIX_SPAWN_DUP2, command_read, _TARGET_READ_FD),
             (os.POSIX_SPAWN_DUP2, reply_write, _TARGET_WRITE_FD),
         ],
-        setsid=True,
     )
     os.close(command_read)
     os.close(reply_write)
