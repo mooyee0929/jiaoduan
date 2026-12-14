@@ -143,7 +143,9 @@ PROBE_JS = """function () {""" + _CHOICE_HELPERS + """
   return {
     label: outside,
     tag: this.tagName || '',
-    type: (this.getAttribute && this.getAttribute('type')) || '',
+    type: this.isContentEditable
+      ? 'richtext'
+      : ((this.getAttribute && this.getAttribute('type')) || ''),
     popup: (this.getAttribute && this.getAttribute('aria-haspopup')) || '',
     autocomplete: (this.getAttribute && this.getAttribute('aria-autocomplete')) || '',
     name: (this.getAttribute && this.getAttribute('name')) || '',
@@ -170,6 +172,16 @@ SELECT_READ_JS = """function () {
     text: chosen && chosen.value !== '' ? chosen.text : '',
     options: [...this.options].filter((o) => o.value !== '' && !o.disabled).map((o) => o.text),
   };
+}"""
+
+VALUE_SET_JS = """function (value) {
+  const owner = this instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+  const desc = Object.getOwnPropertyDescriptor(owner.prototype, 'value');
+  if (desc && desc.set) desc.set.call(this, value);
+  else this.value = value;
+  this.dispatchEvent(new Event('input', {bubbles: true}));
+  this.dispatchEvent(new Event('change', {bubbles: true}));
+  return String(this.value || '');
 }"""
 
 SELECT_WRITE_JS = """function (text) {
@@ -815,9 +827,74 @@ class FileDriver:
         return WriteOutcome(WriteStatus.MISMATCH, got)
 
 
+_DATE_TYPES = frozenset({"date", "time", "datetime-local", "month", "week"})
+_RANGE_TYPES = frozenset({"range", "color"})
+
+
+class _NativeValueDriver:
+    """Shared base for native HTML inputs (date, time, range, color) written via value setter."""
+
+    name: ClassVar[str]
+    kind: ClassVar[FieldKind]
+
+    async def options(self, ctx: DriverContext, field: Field) -> tuple[str, ...]:
+        return ()
+
+    async def read(self, ctx: DriverContext, field: Field) -> str:
+        facts = await _call(ctx, field.handle, TEXT_READ_JS)
+        return str(facts.get("dom") or "")
+
+    async def write(self, ctx: DriverContext, field: Field, value: str) -> WriteOutcome:
+        got = str(await _call(ctx, field.handle, VALUE_SET_JS, [value]))
+        if same_text(got, value, field.input_type):
+            return WriteOutcome(WriteStatus.OK, got, Evidence.DRIVER)
+        return WriteOutcome(WriteStatus.MISMATCH, got)
+
+
+class DateDriver(_NativeValueDriver):
+    name: ClassVar[str] = "date"
+    kind: ClassVar[FieldKind] = FieldKind.DATE
+
+    def match(self, node: Node, probe: Probe) -> int:
+        return 8 if probe.input_type.lower() in _DATE_TYPES else 0
+
+
+class RangeDriver(_NativeValueDriver):
+    name: ClassVar[str] = "range"
+    kind: ClassVar[FieldKind] = FieldKind.RANGE
+
+    def match(self, node: Node, probe: Probe) -> int:
+        if node.role is Role.SLIDER or probe.input_type.lower() in _RANGE_TYPES:
+            return 8
+        return 0
+
+
+class RichtextDriver:
+    name: ClassVar[str] = "richtext"
+    kind: ClassVar[FieldKind] = FieldKind.RICHTEXT
+
+    def match(self, node: Node, probe: Probe) -> int:
+        return 8 if probe.input_type == "richtext" else 0
+
+    async def options(self, ctx: DriverContext, field: Field) -> tuple[str, ...]:
+        return ()
+
+    async def read(self, ctx: DriverContext, field: Field) -> str:
+        facts = await _call(ctx, field.handle, TEXT_READ_JS)
+        return str(facts.get("dom") or "")
+
+    async def write(self, ctx: DriverContext, field: Field, value: str) -> WriteOutcome:
+        await ctx.act(field.handle, Action(ActionKind.SET, text=value))
+        got = await self.read(ctx, field)
+        if same_text(got, value):
+            return WriteOutcome(WriteStatus.OK, got, Evidence.TREE)
+        return WriteOutcome(WriteStatus.MISMATCH, got)
+
+
 DRIVERS: tuple[WidgetDriver, ...] = (
-    TextDriver(), NumberDriver(), SelectDriver(), ToggleDriver(), RadioDriver(),
-    ButtonGroupDriver(), ComboboxDriver(), ListboxPopupDriver(), FileDriver(),
+    TextDriver(), NumberDriver(), DateDriver(), RangeDriver(), RichtextDriver(),
+    SelectDriver(), ToggleDriver(), RadioDriver(), ButtonGroupDriver(),
+    ComboboxDriver(), ListboxPopupDriver(), FileDriver(),
 )
 
 

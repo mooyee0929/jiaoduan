@@ -9,7 +9,10 @@ from dataclasses import dataclass
 from jiaoduan.errors import INVALID_ARGS, LayerError
 from jiaoduan.model import Evidence, Node, Ref, RequestRecord, Settle, State
 
-KINDS = frozenset({"value", "checked", "text_visible", "appears", "gone", "url", "request"})
+KINDS = frozenset({
+    "value", "checked", "text_visible", "appears", "gone", "url", "request",
+    "download", "stable_ms",
+})
 
 
 @dataclass(frozen=True)
@@ -119,6 +122,31 @@ def _check_request(scene: Scene, spec: Mapping[str, object]) -> ExpectResult:
     )
 
 
+def _check_download(scene: Scene, spec: Mapping[str, object]) -> ExpectResult:
+    pattern = spec["download"]
+    finished = [
+        d for d in scene.settle.downloads
+        if d.state == "completed"
+        and (
+            not isinstance(pattern, str)
+            or not pattern
+            or re.search(pattern, d.filename, re.IGNORECASE) is not None
+        )
+    ]
+    if finished:
+        latest = finished[-1]
+        return ExpectResult(
+            "download", True, f"{latest.filename} -> {latest.path}", Evidence.NETWORK
+        )
+    return ExpectResult("download", False, "no completed download matching spec", Evidence.NONE)
+
+
+def _check_stable(scene: Scene, spec: Mapping[str, object]) -> ExpectResult:
+    ok = scene.settle.settled
+    detail = f"quiet for {spec['stable_ms']}ms" if ok else "page still changing"
+    return ExpectResult("stable_ms", ok, detail, Evidence.TREE if ok else Evidence.NONE)
+
+
 def check(scene: Scene, spec: Mapping[str, object]) -> ExpectResult:
     kinds = KINDS & set(spec)
     if len(kinds) != 1:
@@ -136,4 +164,8 @@ def check(scene: Scene, spec: Mapping[str, object]) -> ExpectResult:
         return _check_url(scene, spec)
     if kind == "request":
         return _check_request(scene, spec)
+    if kind == "download":
+        return _check_download(scene, spec)
+    if kind == "stable_ms":
+        return _check_stable(scene, spec)
     return _check_presence(scene, spec, kind)

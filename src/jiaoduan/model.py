@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Hashable, Mapping
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
-from typing import TYPE_CHECKING, NewType, Protocol
+from typing import TYPE_CHECKING, Any, NewType, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from jiaoduan.forms.schema import FormSupport
@@ -186,7 +186,10 @@ class ActionKind(StrEnum):
     TOGGLE = "toggle"
     SELECT = "select"
     SCROLL = "scroll"
+    SCROLL_TO = "scroll_to"
+    DRAG = "drag"
     UPLOAD = "upload"
+    DIALOG = "dialog"
 
 
 @dataclass(frozen=True)
@@ -195,6 +198,8 @@ class Action:
     text: str | None = None
     direction: str = "down"
     paths: tuple[str, ...] = ()
+    target_handle: Handle | None = None
+    offset: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -210,6 +215,25 @@ class RequestRecord:
     method: str
     path: str
     status: int | None
+    error: str = ""
+    body: str = ""
+
+
+@dataclass(frozen=True)
+class DialogInfo:
+    kind: str
+    message: str
+    default_prompt: str = ""
+
+
+@dataclass(frozen=True)
+class DownloadRecord:
+    guid: str
+    filename: str
+    path: str
+    total_bytes: int = 0
+    received_bytes: int = 0
+    state: str = "inProgress"
 
 
 @dataclass(frozen=True)
@@ -219,6 +243,10 @@ class Settle:
     navigated_to: str | None = None
     requests: tuple[RequestRecord, ...] = ()
     notes: tuple[str, ...] = ()
+    opened_surfaces: tuple[Surface, ...] = ()
+    downloads: tuple[DownloadRecord, ...] = ()
+    dialog: DialogInfo | None = None
+    errors: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -273,6 +301,27 @@ class Backend(Protocol):
     async def settle(self, surface: SurfaceId, mark: Mark, budget: float) -> Settle: ...
 
     async def close_surface(self, surface: SurfaceId) -> None: ...
+
+
+@runtime_checkable
+class BrowserBackend(Backend, Protocol):
+    """Extended browser capabilities (contexts, history, dialogs, downloads, extraction)."""
+
+    async def open_context(
+        self, target: str, *, guard: bool = True, context: str | None = None
+    ) -> Surface: ...
+
+    async def history(self, surface: SurfaceId, action: str) -> str: ...
+
+    async def respond_dialog(
+        self, surface: SurfaceId, accept: bool, prompt_text: str | None = None
+    ) -> DialogInfo: ...
+
+    def downloads(self, surface: SurfaceId | None = None) -> tuple[DownloadRecord, ...]: ...
+
+    async def wait_stable(self, surface: SurfaceId, quiet_ms: int, timeout: float) -> bool: ...
+
+    async def extract_raw(self, surface: SurfaceId, full: bool = False) -> dict[str, Any]: ...
 
 
 Backends = Mapping[str, Backend]

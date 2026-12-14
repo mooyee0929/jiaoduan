@@ -35,3 +35,17 @@ def lock_path() -> Path:
 
 def log_path() -> Path:
     return home() / "daemon.log"
+
+
+def downloads_dir() -> Path:
+    path = home() / "downloads"
+    path.mkdir(parents=True, mode=0o700, exist_ok=True)
+    return path
+
+
+def secrets_index_path() -> Path:
+    return home() / "secrets.json"
+
+
+def secrets_file_path() -> Path:
+    return home() / "secrets.vault.json"

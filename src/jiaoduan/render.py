@@ -73,7 +73,8 @@ def _status(delivery: Delivery, evidence: Evidence, settle: Settle) -> str:
     if settle.navigated_to:
         parts.append(f"nav {settle.navigated_to[:120]}")
     for record in settle.requests[:3]:
-        parts.append(f"net {record.method} {record.path[:80]} {record.status or 'pending'}")
+        status = str(record.status) if record.status is not None else (record.error or "pending")
+        parts.append(f"net {record.method} {record.path[:80]} {status}")
     return " | ".join(parts)
 
 
@@ -135,6 +136,22 @@ def action_text(
     for result in expects:
         lines.append(f"expect {result.kind}: {'ok' if result.ok else 'FAILED'} ({result.detail})")
     lines += [f"note: {one_line(w, 200)}" for w in (*warnings, *effect.settle.notes)]
+    for opened in effect.settle.opened_surfaces:
+        lines.append(
+            f"+ opened surface {opened.id} {quote(opened.title, 60)} {opened.location[:120]}"
+        )
+    for dl in effect.settle.downloads:
+        size = f"{dl.received_bytes}B" if dl.received_bytes else "0B"
+        lines.append(f"download {dl.state}: {quote(dl.filename, 60)} ({size}) -> {dl.path}")
+    if effect.settle.dialog is not None:
+        dlg = effect.settle.dialog
+        prompt_hint = f" default={quote(dlg.default_prompt, 60)}" if dlg.default_prompt else ""
+        lines.append(
+            f"dialog {dlg.kind}: {quote(dlg.message, 160)}{prompt_hint} "
+            "(respond with dialog(accept=true|false, text=...))"
+        )
+    for err in effect.settle.errors[:5]:
+        lines.append(f"page_error: {one_line(err, 200)}")
     if effect.page_replaced and replaced_view is not None:
         lines.append("page replaced:")
         lines.append(replaced_view)

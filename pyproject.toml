@@ -1,10 +1,20 @@
 [project]
 name = "jiaoduan"
-version = "0.0.1"
-description = "A verified, screenshot-free interface for AI agents to third-party web pages and macOS apps."
+version = "0.1.0"
+description = "A verified, screenshot-free AI browser and UI layer over Chrome CDP and macOS Accessibility."
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "mooyee0929" }]
+keywords = ["ai", "agent", "browser", "mcp", "cdp", "accessibility", "automation"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: WWW/HTTP :: Browsers",
+]
 dependencies = [
     "mcp>=2.2",
 ]
@@ -13,6 +23,9 @@ dependencies = [
 mac = [
     "pyobjc-framework-ApplicationServices>=10.0",
     "pyobjc-framework-Cocoa>=10.0",
+]
+pdf = [
+    "pypdf>=7.0",
 ]
 dev = [
     "pytest>=8.0",
@@ -59,6 +72,6 @@ files = ["src", "bench"]
 [[tool.mypy.overrides]]
 module = [
     "objc", "AppKit", "Foundation", "ApplicationServices", "HIServices", "Quartz",
-    "CoreFoundation",
+    "CoreFoundation", "pypdf", "pypdf.errors",
 ]
 ignore_missing_imports = true

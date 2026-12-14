@@ -20,9 +20,15 @@ AGENT_ENV = "JIAODUAN_AGENT"
 
 INSTRUCTIONS = """\
 Operate web pages and macOS apps without screenshots.
-Loop: open or observe, then act on [eN] refs. Every act returns what changed, so do not observe \
-again unless you need something it did not show.
-For forms: call form, then fill all fields in one call. fill reads every field back.
+Loop: open or nav, observe, then act on [eN] refs. Every act returns what changed, so do not \
+observe again unless you need something it did not show.
+For reading content: use fetch(url, mode="markdown"|"tables"|"records") for fast HTTP/PDF \
+extraction, or read(mode="markdown"|"tables"|"records") on an open tab.
+For forms: call form, then fill all fields in one call (supports {{secret:NAME}} and \
+{{totp:NAME}} placeholders). fill reads every field back.
+Use open(..., context="isolated") when a task needs clean cookie/session isolation.
+If DIALOG_OPEN or a dialog line appears, answer it with dialog(accept, text?). Check \
+downloads() after triggering file exports.
 "evidence" says how sure the result is: none (delivered only), tree (the UI shows it), driver \
 (the widget's own state shows it), network (the app's request succeeded).
 COMMIT_GATED means a person must approve: tell them the gate id and stop.
@@ -57,9 +63,23 @@ def build_server(client: Client) -> MCPServer[None]:
 
     @server.tool()
     @_guarded
-    async def open(target: str, kind: Literal["web", "mac"] | None = None) -> str:
-        """Open a URL or an app and observe it. Returns refs."""
-        return await client.call("open", target=target, kind=kind)
+    async def open(
+        target: str,
+        kind: Literal["web", "mac"] | None = None,
+        context: str | None = None,
+    ) -> str:
+        """Open a URL or an app and observe it. context="isolated" or a name isolates cookies."""
+        return await client.call("open", target=target, kind=kind, context=context)
+
+    @server.tool()
+    @_guarded
+    async def nav(
+        action: Literal["goto", "back", "forward", "reload"],
+        url: str | None = None,
+        surface: str | None = None,
+    ) -> str:
+        """Navigate within the current tab: goto URL, back, forward, or reload."""
+        return await client.call("nav", action=action, url=url, surface=surface)
 
     @server.tool()
     @_guarded
@@ -70,11 +90,12 @@ def build_server(client: Client) -> MCPServer[None]:
         query: str | None = None,
         role: str | None = None,
         max_nodes: int = 300,
+        scroll: bool = False,
     ) -> str:
-        """Read the UI as text with refs. root drills into a ref; query searches names."""
+        """Read the UI as text with refs. scroll=True scrolls down while searching query."""
         return await client.call(
             "observe", surface=surface, root=root, mode=mode, query=query, role=role,
-            max_nodes=max_nodes,
+            max_nodes=max_nodes, scroll=scroll,
         )
 
     @server.tool()
@@ -83,7 +104,7 @@ def build_server(client: Client) -> MCPServer[None]:
         ref: str,
         action: Literal[
             "press", "double", "right", "hover", "focus", "set", "append", "toggle", "select",
-            "scroll", "upload",
+            "scroll", "scroll_to", "drag", "upload", "dialog",
         ],
         value: str | None = None,
         expect: Expect = None,
@@ -91,13 +112,13 @@ def build_server(client: Client) -> MCPServer[None]:
     ) -> str:
         """Act on a ref and report what changed.
 
-        value: text for set/append; an option's text for select (dropdowns, comboboxes, radio
-        groups, yes/no buttons: it opens, finds and picks the option, and reads it back); on|off
-        for toggle; up|down|left|right for scroll; a file path for upload (on the file input or
-        on the button that opens the file picker).
+        value: text for set/append (supports {{secret:NAME}} and {{totp:NAME}}); an option's text
+        for select; on|off for toggle; up|down|left|right for scroll; target ref or "dx,dy" for
+        drag; a file path for upload.
         expect: postconditions such as {"text_visible": "Saved"}, {"value": "x"},
         {"appears": {"role": "button", "name": "Next"}}, {"gone": "Loading"}, {"url": "regex"},
-        {"request": {"method": "POST", "url": "regex"}}.
+        {"request": {"method": "POST", "url": "regex"}}, {"download": "regex"},
+        {"stable_ms": 500}.
         """
         return await client.call(
             "act", ref=ref, action=action, value=value, expect=expect, gate=gate
@@ -112,10 +133,42 @@ def build_server(client: Client) -> MCPServer[None]:
     @server.tool()
     @_guarded
     async def read(
-        ref: str | None = None, surface: str | None = None, max_chars: int = 8000
+        ref: str | None = None,
+        surface: str | None = None,
+        mode: Literal["text", "markdown", "tables", "records"] = "text",
+        max_chars: int = 8000,
     ) -> str:
-        """Plain text of a region or the whole surface."""
-        return await client.call("read", ref=ref, surface=surface, max_chars=max_chars)
+        """Read the surface as plain text, clean Markdown, CSV tables, or JSONL records."""
+        return await client.call(
+            "read", ref=ref, surface=surface, mode=mode, max_chars=max_chars
+        )
+
+    @server.tool()
+    @_guarded
+    async def fetch(
+        url: str,
+        mode: Literal["markdown", "tables", "records"] = "markdown",
+        fast: bool = True,
+        max_chars: int = 8000,
+    ) -> str:
+        """Read a URL (or PDF) fast over HTTP first, falling back to Chrome if JS is needed."""
+        return await client.call("fetch", url=url, mode=mode, fast=fast, max_chars=max_chars)
+
+    @server.tool()
+    @_guarded
+    async def dialog(
+        accept: bool = True,
+        text: str | None = None,
+        surface: str | None = None,
+    ) -> str:
+        """Accept or dismiss a pending alert/confirm/prompt dialog (optionally with prompt text)."""
+        return await client.call("dialog", accept=accept, text=text, surface=surface)
+
+    @server.tool()
+    @_guarded
+    async def downloads(surface: str | None = None) -> str:
+        """List files downloaded on this surface with status, size, and path."""
+        return await client.call("downloads", surface=surface)
 
     @server.tool()
     @_guarded

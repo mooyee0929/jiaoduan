@@ -1,40 +1,70 @@
-# jiaoduan
+<div align="center">
 
-A screenshot-free interface for AI agents to other people's web pages and macOS apps, where
-every action reports what actually happened and how strong the evidence is.
+# jiaoduan · 角端
+
+**A screenshot-free interface for AI agents to other people's web pages and macOS apps —<br>where every action reports what actually happened and how strong the evidence is.**
+
+![Status: v0.1 in development](https://img.shields.io/badge/status-v0.1%20in%20development-blue?style=flat-square)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)
+![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20(web)-30363D?style=flat-square)
+![MCP](https://img.shields.io/badge/protocol-MCP%20%2B%20CLI-3FB950?style=flat-square)
+
+<br>
+
+<img src="docs/assets/demo.gif" alt="jiaoduan animated demo: form inspection, autofill trap detection, human commit gate, and network-verified submission" width="100%">
+
+<br>
+
+*Left: what the browser renders (zero screenshots sent to the model). Right: what the agent sees (`form` → `fill` catching a late autofill trap → `COMMIT_GATED` → human approval → `evidence network`).*
+
+</div>
+
+---
 
 GUIs are drawn for eyes. An agent driving one by screenshot pays a thousand-plus tokens per
 look, a round trip per step, coordinates that drift, and one more screenshot to learn whether
 the click worked. What an agent needs is smaller: the current state, what it can do, a way to
-do it, and whether it took effect. jiaoduan sits between the agent and the UI and gives it
+do it, and whether it took effect. **jiaoduan** sits between the agent and the UI and gives it
 exactly that, as text, for any page or app that exposes accessibility information.
 
-```
+```text
 press button "Add another" [e12]: delivered | evidence tree | settled 180ms | net POST /draft 200
 + group "Employment 2" [e40]
   + textbox "Employer" [e41] [required]
 rebound (re-rendered, same element): e12
 ```
 
-> Status: v0.1 in development.
-
-The name is the jiaoduan (角端), a beast of Chinese legend said to understand the languages of
-every people and to know what is happening far away, and to bring word of it truthfully. This
-project speaks to web pages and native apps in one vocabulary, and tells the agent what its
-actions really did.
+> **Why the name?** The **jiaoduan (角端)** is a beast of Chinese legend said to understand the
+> languages of every people and to know what is happening far away, and to bring word of it
+> truthfully. This project speaks to web pages and native apps in one vocabulary, and tells the
+> agent what its actions really did.
 
 ## What is different
 
-| | Typical tools | jiaoduan |
+| Dimension | Typical tools | jiaoduan |
 | --- | --- | --- |
-| Did it work? | "page changed" | `expect` postconditions and an evidence level: none, tree, driver (the widget's own state), network (the app's request returned 2xx) |
-| After an action | read the whole page again | a scoped diff, built on refs that survive re-renders |
-| Forms | one call per click and keystroke | `form` lists every field with its kind; `fill` writes them all, waits, and reads every one back |
-| Repeated flows | site-specific code or hosted caches | data-only adapters (TOML) over semantic locators; no code runs |
-| Native apps | a separate tool | the same nodes, refs and results through the macOS Accessibility API |
-| Several agents | assume they own the machine | per-surface claims, per-site locks, one queue of commits waiting for a person |
+| **Did it work?** | "page changed" | `expect` postconditions and an evidence level: `none`, `tree`, `driver` (widget state), or `network` (app request returned `2xx`) |
+| **After an action** | Read the whole page again | A scoped diff, built on `[eN]` refs that survive re-renders (`rebound`) |
+| **Forms** | One call per click and keystroke | `form` lists every field with its kind; `fill` writes them all in safe order, waits, and reads every one back |
+| **Repeated flows** | Site-specific code or hosted caches | Data-only adapters (`TOML`) over semantic locators; no code runs |
+| **Native apps** | A separate tool | The same nodes, refs, forms, and results through the macOS Accessibility API |
+| **Several agents** | Assume they own the machine | Per-surface claims, per-site concurrency locks, and one human commit queue |
+
+### Evidence levels at a glance
+
+Every action and form write reports how strongly its effect was verified—never a blind `"ok"`:
+
+```text
+none     ──▶  input was delivered, nothing observable changed (or could not be read back)
+tree     ──▶  accessibility tree shows the expected DOM / AX diff
+driver   ──▶  the widget's own source of truth (DOM value, React props, ARIA/selected text) matches
+network  ──▶  the app's own request settled with 2xx (and 4xx/5xx failures warn explicitly)
+```
 
 ## Honest limits
+
+> [!IMPORTANT]
+> **Read before trusting it with irreversible actions.**
 
 - **Reading a value back is not the same as the server having it.** That is why results carry
   an evidence level instead of a "verified" flag. When only weak evidence exists, the result
@@ -77,23 +107,48 @@ uv run jiaoduan gate list
 uv run jiaoduan gate approve g3
 ```
 
+```mermaid
+sequenceDiagram
+    participant Agent as AI Agent (MCP)
+    participant Daemon as jiaoduand (Commit Gate)
+    participant Human as Operator TTY
+
+    Agent->>Daemon: act("e31", "press")  [Submit]
+    Daemon-->>Agent: COMMIT_GATED: gate=g3 waits for a person
+    Note over Agent: Agent stops and reports gate=g3
+    Human->>Daemon: uv run jiaoduan gate approve g3 [y]
+    Daemon-->>Human: approved g3
+    Agent->>Daemon: act("e31", "press", gate="g3")
+    Daemon-->>Agent: delivered | evidence network | net POST /submit 200
+```
+
 Policy is set with `JIAODUAN_COMMIT=ask` (default), `deny`, or `allow` (fixtures only).
+Set `JIAODUAN_NET_GATE=1` to also intercept mutating `POST`/`PUT`/`DELETE` network requests via CDP `Fetch`, and store passwords/2FA seeds outside the model's context with:
+
+```bash
+uv run jiaoduan secret add github_pass --origin https://github.com
+uv run jiaoduan secret add github_2fa  --origin https://github.com --kind totp
+```
+
+Agents can then pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`; values resolve only on the bound origin and are masked in every output.
+
+See [docs/architecture.md](docs/architecture.md) for the internal architecture.
 
 ## Tools
 
 | Tool | What it does |
 | --- | --- |
-| `surfaces`, `open(target)` | list or open tabs and apps; a URL opens a page, a name or `pid:N` an app |
-| `observe(surface?, root?, mode?, query?)` | the UI as indented lines with `[eN]` refs; `query` searches and returns each match with its row |
-| `act(ref, action, value?, expect?)` | press, double, right, hover, focus, set, append, toggle, select, scroll, upload |
-| `key(keys)` | chords such as `cmd+a` or `Enter`, sent to the surface, never the frontmost app |
-| `read(ref?)`, `wait(expect)` | text under an element; block until a postcondition holds |
-| `form(root?)`, `fill(values)` | every field with kind, value and options; fill many fields at once |
-| `tools()`, `call(name, args)` | adapter tools that apply to this surface |
-| `report(status, note, artifacts)` | how a worker hands its result to the orchestrator |
-
-`expect` takes `value`, `checked`, `text_visible`, `appears`, `gone`, `url`, or `request`
-(web only), alone or as a list.
+| `surfaces`, `open(target, kind?, context?)` | List or open tabs/apps; pass `context="isolated"` or a name to isolate cookies/storage |
+| `nav(action, url?, surface?)` | Navigate within the current tab: `goto`, `back`, `forward`, or `reload` |
+| `observe(surface?, root?, mode?, query?, scroll?)` | UI as indented lines with `[eN]` refs; `query` searches (with optional `scroll=True` for lazy lists) |
+| `act(ref, action, value?, expect?)` | `press`, `double`, `right`, `hover`, `focus`, `set`, `append`, `toggle`, `select`, `scroll`, `scroll_to`, `drag`, `upload`, `dialog` |
+| `key(keys)` | Chords such as `cmd+a` or `Enter`, sent to the surface, never the frontmost app |
+| `read(ref?, mode?)`, `fetch(url, mode?, fast?)` | Read open tab (`text`, `markdown`, `tables`, `records`), or fetch URL/PDF fast over HTTP with Chrome fallback |
+| `dialog(accept, text?)`, `downloads()` | Answer pending JS `alert`/`confirm`/`prompt` dialogs; inspect managed file downloads |
+| `wait(expect)` | Block until a postcondition holds (`value`, `checked`, `text_visible`, `appears`, `gone`, `url`, `request`, `download`, `stable_ms`) |
+| `form(root?)`, `fill(values)` | Every field (`text`, `number`, `date`, `range`, `richtext`, `select`, `combobox`, `listbox`, `toggle`, `radio`, `buttons`, `file`) |
+| `tools()`, `call(name, args)` | Adapter tools that apply to this surface |
+| `report(status, note, artifacts)` | How a worker hands its result to the orchestrator |
 
 ## Forms
 
@@ -102,23 +157,22 @@ from its real source of truth:
 
 | Driver | Writes with | Reads from |
 | --- | --- | --- |
-| text | focus, select all, trusted `insertText` | the DOM value, and React's props when they control it, waiting briefly for state that commits on a later tick; a tel field may reformat the same digits |
-| number | like text (a number input is a spinbutton in the tree) | the DOM value, and React's props when present |
-| select | the one allowed script write, plus `input` and `change` | the selected option's text |
-| toggle, radio | a press, only if the state differs | `checked` / `aria-checked` |
-| buttons | a press, only if not already chosen (a second press often clears it) | ARIA state, or the one member with extra class tokens |
-| combobox | typing, then a click on the exact option; never Return | the text the widget shows |
-| listbox popup | open, find the popup that just appeared, scroll a virtual list | the button's text |
-| file | `DOM.setFileInputFiles`; no OS dialog | `input.files`, or the file names its group shows |
+| `text` | Focus, select all, trusted `insertText` | DOM value, and React's props when they control it (waiting briefly for late commits; tel may reformat digits) |
+| `number` | Like text (a number input is a `spinbutton` in the tree) | DOM value, and React's props when present |
+| `select` | The one allowed script write, plus `input` and `change` | Selected option's text |
+| `toggle`, `radio` | A press, only if the state differs | `checked` / `aria-checked` |
+| `buttons` | A press, only if not already chosen (a second press often clears it) | ARIA state, or the one member with extra class tokens |
+| `combobox` | Typing, then a click on the exact option; never Return | The text the widget shows |
+| `listbox` popup | Open, find the popup that just appeared, scroll a virtual list | The button's text |
+| `file` | `DOM.setFileInputFiles`; no OS dialog | `input.files`, or the file names its group shows |
 
-Order matters: files first (uploads often re-render the form), then text, selects, custom
-pickers and buttons. A file field is known by the label of the group around it, since every
-input may be named "Attach"; each one is found again by that label after every upload, and
-fill says which group the file landed in. After the last write it waits briefly and reads every field again, which
-catches values a page changes on its own a moment later, such as an autofill that doubles a
-name. New fields that appeared and required fields still empty are listed.
+**Execution order matters:** `file` → `text`/`number` → `select` → `combobox`/`listbox` → `radio`/`buttons`/`toggle`.
+Uploads run first because they often re-render the rest of the form; a file field is tracked by
+the label of the group around it, since every input may be named `"Attach"`. After the last
+write, `fill` lingers briefly and re-reads every field, catching late mutations (such as an
+autofill that doubles a name), newly revealed fields, and required fields still empty:
 
-```
+```text
 fill: 10/11 ok | 1 mismatch | new fields: f12 "Visa type"
 f1 text "First name" mismatch "AdaAda" (changed after it was written)
 f5 select "Country" ok "Taiwan" evidence driver
@@ -187,11 +241,14 @@ enforces the rules:
 
 ## How it works
 
-```
-claude / claude -p ── stdio MCP shim ─┐
-claude / claude -p ── stdio MCP shim ─┼─ Unix socket ── jiaoduand (engine)
-jiaoduan CLI ───────────────────────┘                   ├─ web: CDP over a pipe ── Chrome
-                                                          └─ mac: Accessibility API ── apps
+```mermaid
+flowchart LR
+    C1["claude / claude -p (stdio MCP)"] --> S["Unix Socket"]
+    C2["claude / claude -p (stdio MCP)"] --> S
+    CLI["jiaoduan CLI (operator / debug)"] --> S
+    S --> D["jiaoduand Engine · Claims · Commit Gate"]
+    D -->|"CDP over pipe (no open port)"| W["Chrome (per-frame AX + shadow DOM)"]
+    D -->|"macOS Accessibility API (3s timeout/app)"| M["Native macOS Apps (Cocoa / Electron)"]
 ```
 
 - **Web**: a hand-written CDP client over `--remote-debugging-pipe` (no open port, no
@@ -224,10 +281,10 @@ built-in tools and an empty working directory, and none may run page JavaScript.
 
 | Arm | Tools |
 | --- | --- |
-| A | screenshots and coordinates (Playwright MCP vision) |
-| B | accessibility snapshots (Playwright MCP default) |
-| C | this layer, element level: `observe` and `act` |
-| D | this layer, form level: `form` and `fill` |
+| **A** | Screenshots and coordinates (Playwright MCP vision) |
+| **B** | Accessibility snapshots (Playwright MCP default) |
+| **C** | This layer, element level: `observe` and `act` |
+| **D** | This layer, form level: `form` and `fill` |
 
 Fixtures are written from scratch and imitate no real site. They reproduce what makes agents
 fail:
@@ -243,6 +300,9 @@ fail:
 Success is decided from what the page posted to the fixture server, or from the state file
 the macOS fixture app writes. The agent can read neither.
 
+<details>
+<summary><b>10 benchmark tasks across web &amp; macOS (click to expand)</b></summary>
+
 | Task | Platform | Kind | What it tests |
 | --- | --- | --- | --- |
 | `contact-send` | web | form, submits | a custom dropdown, then one submission |
@@ -255,6 +315,8 @@ the macOS fixture app writes. The agent can read neither.
 | `doc-lookup` | web | read | one figure in a 40-section agreement with several decoys |
 | `mac-fill` | macOS | form | text, checkbox, pop-up and radio in a Cocoa app, no save |
 | `mac-save` | macOS | form, submits | the same app, with its default button behind the gate |
+
+</details>
 
 Arms A and B are Playwright and run only the web tasks.
 
@@ -272,6 +334,10 @@ Reports give success rates with Wilson intervals, and token counts with bootstra
 
 ### Results (2026-11-09 and 11-10)
 
+<img src="docs/assets/benchmark.png" alt="jiaoduan benchmark results: 96% fewer tokens on application-fill, 100% form pass rate, 2.4x parallel speedup" width="100%">
+
+<br>
+
 Setup:
 
 - Model: `claude-sonnet-5-5`, Playwright MCP 0.0.83, Chrome 157, 3 runs per cell.
@@ -288,6 +354,9 @@ Totals:
 | B, snapshots | 20/24 | not run |
 | C, elements | 23/24 | 6/6 |
 | D, forms (form tasks only) | 15/15 | 6/6 |
+
+<details>
+<summary><b>Full per-task results table (34 rows · Wilson 95% CI)</b></summary>
 
 | task | arm | success (95% CI) | input tokens | vs B | tool calls | s | $ |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -324,6 +393,8 @@ Totals:
 | mac-fill | D | 3/3 (44%-100%) | 22,577 |  | 3.3 | 11 | 0.019 |
 | mac-save | C | 3/3 (44%-100%) | 22,944 |  | 4.0 | 10 | 0.020 |
 | mac-save | D | 3/3 (44%-100%) | 24,586 |  | 4.0 | 10 | 0.020 |
+
+</details>
 
 What this does and does not show:
 

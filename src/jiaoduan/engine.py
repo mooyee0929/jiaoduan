@@ -8,12 +8,14 @@ import re
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from jiaoduan import prune, render
 from jiaoduan.adapters.registry import AdapterRegistry
 from jiaoduan.claims import Claims, SessionLocks
 from jiaoduan.diff import Effect, diff
+from jiaoduan.direct.read import read as direct_read_url
 from jiaoduan.errors import (
     AMBIGUOUS,
     BACKEND_UNAVAILABLE,
@@ -26,6 +28,7 @@ from jiaoduan.errors import (
     LayerError,
 )
 from jiaoduan.expect import ExpectResult, Scene, check
+from jiaoduan.extract.render import format_extraction
 from jiaoduan.forms.fill import FillLine, FormIds, render_fill, render_schema
 from jiaoduan.forms.fill import fill as fill_form
 from jiaoduan.forms.schema import DriverContext, Field, FieldKind, WriteStatus, collect
@@ -34,6 +37,7 @@ from jiaoduan.model import (
     Action,
     ActionKind,
     Backend,
+    BrowserBackend,
     Delivery,
     Evidence,
     Node,
@@ -44,7 +48,9 @@ from jiaoduan.model import (
     Surface,
     SurfaceId,
 )
+from jiaoduan.pdf.run import convert_pdf
 from jiaoduan.refs import RefEntry, RefTable, SyncReport
+from jiaoduan.secrets import Masker, Resolver, SecretStore, default_store, has_placeholder
 from jiaoduan.trace import Trace, TraceRecord
 
 DEFAULT_SETTLE = 2.0
@@ -85,18 +91,37 @@ class Engine:
         trace: Trace | None = None,
         claims: Claims | None = None,
         adapters: AdapterRegistry | None = None,
+        secret_store: SecretStore | None = None,
+        masker: Masker | None = None,
     ) -> None:
         self._backends = dict(backends)
         self.gate = gate or Gate()
         self._trace = trace or Trace(None)
         self.claims = claims or Claims()
         self.adapters = adapters or AdapterRegistry.from_env()
+        self.masker = masker or Masker()
+        self._secret_store = secret_store
+        self._secrets: Resolver | None = None
         self._agents: dict[str, AgentState] = {}
         self._locks: dict[SurfaceId, asyncio.Lock] = {}
         self._started: set[str] = set()
         self._start_lock = asyncio.Lock()
         self.session_locks = SessionLocks()
         self._reports: list[Report] = []
+
+    @property
+    def secrets(self) -> Resolver:
+        if self._secrets is None:
+            self._secrets = Resolver(self._secret_store or default_store(), self.masker)
+        return self._secrets
+
+    def mask(self, text: str) -> str:
+        return self.masker.mask(text)
+
+    def _claim_opened(self, agent: str, settle: Settle) -> None:
+        for opened in settle.opened_surfaces:
+            if self.claims.owner(opened.id) is None:
+                self.claims.acquire(agent, opened.id)
 
     async def _ensure_started(self, key: str) -> Backend:
         """Backends start on first use, so an unused browser is never launched."""
@@ -168,12 +193,62 @@ class Engine:
                 lines.append(f"{surface.id}{tag} {title} {surface.location[:120]}")
         return "\n".join(lines) or "no surfaces open"
 
-    async def open(self, agent: str, target: str, kind: str | None = None) -> str:
+    async def open(
+        self, agent: str, target: str, kind: str | None = None, context: str | None = None
+    ) -> str:
         backend = await self._ensure_started(kind or _backend_kind(target))
-        surface = await backend.open(target)
+        if isinstance(backend, BrowserBackend) and context is not None:
+            surface = await backend.open_context(target, context=context)
+        else:
+            surface = await backend.open(target)
         self.claims.acquire(agent, surface.id)
         self.state(agent).current = surface.id
         return await self.observe(agent, surface.id)
+
+    async def nav(
+        self, agent: str, action: str, url: str | None = None, surface: str | None = None
+    ) -> str:
+        chosen = self._surface(agent, surface)
+        backend = self.backend_for(chosen)
+        async with self._lock(chosen):
+            if action == "goto":
+                if not url:
+                    raise LayerError(INVALID_ARGS, "nav goto needs url=")
+                await backend.navigate(chosen, url)
+            elif isinstance(backend, BrowserBackend):
+                await backend.history(chosen, action)
+            else:
+                raise LayerError(NOT_SUPPORTED, f"{chosen} does not support nav {action}")
+        return await self.observe(agent, chosen)
+
+    async def dialog(
+        self,
+        agent: str,
+        accept: bool = True,
+        text: str | None = None,
+        surface: str | None = None,
+    ) -> str:
+        chosen = self._surface(agent, surface)
+        backend = self.backend_for(chosen)
+        if not isinstance(backend, BrowserBackend):
+            raise LayerError(NOT_SUPPORTED, f"{chosen} has no JS dialogs")
+        async with self._lock(chosen):
+            dlg = await backend.respond_dialog(chosen, accept, text)
+        verdict = "accepted" if accept else "dismissed"
+        return self.mask(f"dialog {dlg.kind} {verdict}: {render.quote(dlg.message, 120)}")
+
+    def downloads(self, agent: str, surface: str | None = None) -> str:
+        chosen = self._surface(agent, surface)
+        backend = self.backend_for(chosen)
+        if not isinstance(backend, BrowserBackend):
+            return "no downloads"
+        items = backend.downloads(chosen)
+        if not items:
+            return "no downloads"
+        return "\n".join(
+            f"{d.state} {render.quote(d.filename, 60)} {d.received_bytes}B -> {d.path}"
+            for d in items
+        )
 
     async def observe(
         self,
@@ -184,11 +259,27 @@ class Engine:
         query: str | None = None,
         role: str | None = None,
         max_nodes: int = prune.DEFAULT_MAX_NODES,
+        scroll: bool = False,
+        scroll_pages: int = 5,
     ) -> str:
         chosen = self._surface(agent, surface)
+        backend = self.backend_for(chosen)
         async with self._lock(chosen):
             nodes, _ = await self.read_surface(agent, chosen)
-            info = await self.backend_for(chosen).describe(chosen)
+            info = await backend.describe(chosen)
+            if query and scroll:
+                lines, total = prune.search_text(nodes, query, role)
+                for _ in range(max(0, scroll_pages)):
+                    if total > 0:
+                        break
+                    scroll_target = next((n for n in nodes if n.handle is not None), None)
+                    if scroll_target is None or scroll_target.handle is None:
+                        break
+                    await backend.perform(
+                        chosen, scroll_target.handle, Action(ActionKind.SCROLL, direction="down")
+                    )
+                    nodes, _ = await self.read_surface(agent, chosen)
+                    lines, total = prune.search_text(nodes, query, role)
         if not nodes:
             raise LayerError(
                 NO_ACCESSIBLE_TREE, f"{chosen} exposes no accessible elements",
@@ -199,7 +290,7 @@ class Engine:
             lines, total = prune.search_text(nodes, query, role)
             limit = prune.SEARCH_LIMIT
             shown = f"{limit} of {total} matches" if total > limit else f"{total} matches"
-            return "\n".join([f"{header} | {shown}", *lines])
+            return self.mask("\n".join([f"{header} | {shown}", *lines]))
         scoped = prune.subtree(nodes, self.state(agent).refs.lookup(root).ref) if root else nodes
         try:
             wanted = prune.Mode(mode)
@@ -210,22 +301,69 @@ class Engine:
         summary = f"{header} | {len(scoped)} elements, {refs} refs, {used.value}"
         if cut:
             summary += f" | INCOMPLETE: first {max_nodes}, narrow with root= or query="
-        return f"{summary}\n{render.nodes_text(shown_nodes)}"
+        return self.mask(f"{summary}\n{render.nodes_text(shown_nodes)}")
 
     async def read(
         self, agent: str, ref: str | None = None, surface: str | None = None,
-        max_chars: int = 8000,
+        max_chars: int = 8000, mode: str = "text",
     ) -> str:
         if ref is not None:
             chosen = self.state(agent).refs.lookup(ref).surface
             self.claims.acquire(agent, chosen)
         else:
             chosen = self._surface(agent, surface)
+        if mode != "text":
+            if ref is not None:
+                raise LayerError(INVALID_ARGS, "structured read modes apply to the whole surface")
+            backend = self.backend_for(chosen)
+            if not isinstance(backend, BrowserBackend):
+                raise LayerError(NOT_SUPPORTED, f"{chosen} only supports mode='text'")
+            async with self._lock(chosen):
+                raw = await backend.extract_raw(chosen)
+            return self.mask(format_extraction(raw, mode, max_chars=max_chars, via="chrome"))
         async with self._lock(chosen):
             nodes, _ = await self.read_surface(agent, chosen)
         if ref is not None:
             nodes = prune.subtree(nodes, self.state(agent).refs.lookup(ref).ref)
-        return prune.text_of(nodes, max_chars)
+        return self.mask(prune.text_of(nodes, max_chars))
+
+    async def fetch(
+        self,
+        agent: str,
+        url: str,
+        *,
+        mode: str = "markdown",
+        fast: bool = True,
+        max_chars: int = 8000,
+    ) -> str:
+        if fast:
+            direct = await asyncio.to_thread(direct_read_url, url)
+            if direct.pdf is not None:
+                import tempfile
+
+                with tempfile.NamedTemporaryFile(suffix=".pdf", delete=True) as tmp:
+                    tmp.write(direct.pdf)
+                    tmp.flush()
+                    raw_pdf = await convert_pdf(Path(tmp.name))
+                raw_pdf["url"] = direct.url
+                return self.mask(
+                    format_extraction(raw_pdf, mode, max_chars=max_chars, via="pdf")
+                )
+            if direct.raw is not None:
+                return self.mask(
+                    format_extraction(direct.raw, mode, max_chars=max_chars, via="http")
+                )
+            if direct.error and not direct.needs_browser:
+                raise LayerError(NOT_ACTIONABLE, f"could not fetch {url}: {direct.error}")
+        backend = await self._ensure_started("web")
+        if not isinstance(backend, BrowserBackend):
+            raise LayerError(NOT_SUPPORTED, "fetch fallback requires web backend")
+        surface = await backend.open(url)
+        self.claims.acquire(agent, surface.id)
+        self.state(agent).current = surface.id
+        async with self._lock(surface.id):
+            raw = await backend.extract_raw(surface.id)
+        return self.mask(format_extraction(raw, mode, max_chars=max_chars, via="chrome"))
 
     async def wait(
         self,
@@ -247,9 +385,19 @@ class Engine:
         backend = self.backend_for(chosen)
         limit = min(max(timeout, 0.0), MAX_WAIT)
         started = time.monotonic()
+        if "stable_ms" in expect and len(expect) == 1:
+            quiet_ms = int(str(expect["stable_ms"]))
+            if isinstance(backend, BrowserBackend):
+                ok = await backend.wait_stable(chosen, quiet_ms, limit)
+                ms = int((time.monotonic() - started) * 1000)
+                outcome = "met" if ok else "NOT met"
+                detail = f"quiet for {quiet_ms}ms" if ok else "page still changing"
+                return ok, f"wait stable_ms: {outcome} after {ms}ms ({detail})"
         settle = Settle(True, 0)
         while True:
             async with self._lock(chosen):
+                if isinstance(backend, BrowserBackend):
+                    settle = Settle(True, 0, downloads=backend.downloads(chosen))
                 nodes, _ = await self.read_surface(agent, chosen)
                 info = await backend.describe(chosen)
             result = check(Scene(nodes, info.location, settle, None), expect)
@@ -257,7 +405,9 @@ class Engine:
             if result.ok or elapsed >= limit:
                 outcome = "met" if result.ok else "NOT met"
                 ms = int(elapsed * 1000)
-                return result.ok, f"wait {result.kind}: {outcome} after {ms}ms ({result.detail})"
+                return result.ok, self.mask(
+                    f"wait {result.kind}: {outcome} after {ms}ms ({result.detail})"
+                )
             await asyncio.sleep(WAIT_POLL)
 
     # Actions
@@ -336,22 +486,63 @@ class Engine:
                 agent, surface, target, before, value or "", expect, settle_budget
             )
 
+        if kind is ActionKind.DIALOG:
+            accept = not (value or "").strip().lower().startswith(("dismiss", "cancel", "false"))
+            prompt_text: str | None = None
+            if value and ":" in value:
+                head, tail = value.split(":", 1)
+                if head.strip().lower() in {"accept", "prompt"}:
+                    accept = True
+                    prompt_text = tail
+            if isinstance(backend, BrowserBackend):
+                dlg = await backend.respond_dialog(surface, accept, prompt_text)
+                verdict = "accepted" if accept else "dismissed"
+                return (
+                    f"dialog {dlg.kind} {verdict}: {render.quote(dlg.message, 120)}",
+                    Delivery.DELIVERED,
+                    Evidence.TREE,
+                    (await backend.describe(surface)).location,
+                )
+            raise LayerError(NOT_SUPPORTED, f"{surface} has no JS dialogs")
+
         await self._check_commit(agent, surface, entry, target, kind, gate_token, force_commit)
+        info_before = await backend.describe(surface)
+        resolved_value = value
+        if (
+            kind in {ActionKind.SET, ActionKind.APPEND}
+            and resolved_value is not None
+            and has_placeholder(resolved_value)
+        ):
+            resolved_value = self.secrets.resolve(resolved_value, info_before.location)
+        action_obj = self._build_action(agent, kind, resolved_value)
         mark = backend.begin(surface)
-        delivery = await backend.perform(surface, entry.handle, self._action(kind, value))
+        delivery = await backend.perform(surface, entry.handle, action_obj)
         settle = await backend.settle(surface, mark, settle_budget)
+        self._claim_opened(agent, settle)
+        if settle.dialog is not None:
+            sync = SyncReport()
+            after = list(before)
+            info = info_before
+            effect = diff(before, after, sync, settle)
+            expects: tuple[ExpectResult, ...] = ()
+            evidence = Evidence.DELIVERED if hasattr(Evidence, "DELIVERED") else Evidence.NONE
+            warnings += _failed_requests(settle)
+            text = render.action_text(
+                kind.value, target, delivery, evidence, effect, expects, warnings, None
+            )
+            return self.mask(text), delivery, evidence, info.location
         after, sync = await self.read_surface(agent, surface)
         info = await backend.describe(surface)
         effect = diff(before, after, sync, settle)
         expects = self._expects(after, info, settle, ref, expect)
-        evidence, more = self._evidence(kind, value, ref, after, expects)
+        evidence, more = self._evidence(kind, resolved_value, ref, after, expects)
         warnings += more
         warnings += _failed_requests(settle)
         view = self._replaced_view(after) if effect.page_replaced else None
         text = render.action_text(
             kind.value, target, delivery, evidence, effect, expects, warnings, view
         )
-        return text, delivery, evidence, info.location
+        return self.mask(text), delivery, evidence, info.location
 
     async def _select(
         self,
@@ -459,6 +650,20 @@ class Engine:
             raise LayerError(INVALID_ARGS, f"unknown action {action!r}; one of {sorted(_ACTIONS)}")
         return kind
 
+    def _build_action(self, agent: str, kind: ActionKind, value: str | None) -> Action:
+        if kind is ActionKind.DRAG:
+            if not value:
+                raise LayerError(INVALID_ARGS, "drag needs value=<target_ref> or <dx,dy>")
+            if "," in value and not value.lstrip().startswith(("e", "[", "@")):
+                parts = [p.strip() for p in value.split(",", 1)]
+                try:
+                    return Action(kind, offset=(float(parts[0]), float(parts[1])))
+                except ValueError as exc:
+                    raise LayerError(INVALID_ARGS, f"invalid drag offset {value!r}") from exc
+            target_entry = self.state(agent).refs.lookup(value)
+            return Action(kind, target_handle=target_entry.handle)
+        return self._action(kind, value)
+
     def _action(self, kind: ActionKind, value: str | None) -> Action:
         if kind in {ActionKind.SET, ActionKind.APPEND, ActionKind.SELECT} and value is None:
             raise LayerError(INVALID_ARGS, f"{kind.value} needs value=")
@@ -549,6 +754,16 @@ class Engine:
             mark = backend.begin(chosen)
             delivery = await backend.key(chosen, keys)
             settle = await backend.settle(chosen, mark, settle_budget)
+            self._claim_opened(agent, settle)
+            if settle.dialog is not None:
+                effect = diff(before, before, SyncReport(), settle)
+                info = await backend.describe(chosen)
+                return self.mask(
+                    render.action_text(
+                        f"key {keys}", None, delivery, Evidence.NONE, effect, (),
+                        _failed_requests(settle), None,
+                    )
+                )
             after, sync = await self.read_surface(agent, chosen)
             info = await backend.describe(chosen)
         effect = diff(before, after, sync, settle)
@@ -557,8 +772,11 @@ class Engine:
             agent=agent, surface=chosen, op="key", ok=True, action=keys,
             ms=int((time.monotonic() - started) * 1000), delivery=delivery.value, url=info.location,
         ))
-        return render.action_text(
-            f"key {keys}", None, delivery, Evidence.NONE, effect, (), (), view
+        return self.mask(
+            render.action_text(
+                f"key {keys}", None, delivery, Evidence.NONE, effect, (),
+                _failed_requests(settle), view,
+            )
         )
 
     # Forms
@@ -594,7 +812,12 @@ class Engine:
         chosen = self._surface(agent, surface)
         started = time.monotonic()
         async with self._lock(chosen):
-            result = await fill_form(self.driver_context(agent, chosen), values, root)
+            info = await self.backend_for(chosen).describe(chosen)
+            resolved_values = {
+                k: (self.secrets.resolve(v, info.location) if has_placeholder(v) else v)
+                for k, v in values.items()
+            }
+            result = await fill_form(self.driver_context(agent, chosen), resolved_values, root)
         elapsed = int((time.monotonic() - started) * 1000)
         for line in result[0]:
             outcome = line.outcome
@@ -613,7 +836,7 @@ class Engine:
         surface: str | None = None,
         root: str | None = None,
     ) -> str:
-        return render_fill(*await self.fill_lines(agent, values, surface, root))
+        return self.mask(render_fill(*await self.fill_lines(agent, values, surface, root)))
 
     # Adapters and reports
 
@@ -685,10 +908,19 @@ class Engine:
 
 def _failed_requests(settle: Settle) -> list[str]:
     """Said in words: a page often shows "Saved" before the request behind it has failed."""
-    failed = [r for r in settle.requests if r.status is not None and r.status >= 400]
+    failed = [
+        r for r in settle.requests
+        if (r.status is not None and r.status >= 400) or r.error
+    ]
     if not failed:
         return []
-    listed = ", ".join(f"{r.method} {r.path} {r.status}" for r in failed)
+    parts: list[str] = []
+    for r in failed:
+        label = f"{r.method} {r.path} {r.status if r.status is not None else r.error}"
+        if r.body:
+            label += f" ({r.body[:100]})"
+        parts.append(label)
+    listed = ", ".join(parts)
     return [f"the app's request failed ({listed}); what the page shows may not have been kept"]
 
 

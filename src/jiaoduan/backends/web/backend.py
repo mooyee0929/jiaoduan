@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import importlib.resources
 import json
 import logging
 import subprocess
 import sys
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from jiaoduan import paths
 from jiaoduan.backends.web import keys as keymap
 from jiaoduan.backends.web.cdp import CdpDisconnected, CdpError, CdpTimeout, Connection, Session
 from jiaoduan.backends.web.launch import (
@@ -20,6 +24,7 @@ from jiaoduan.backends.web.launch import (
     default_profile,
     launch_chrome,
 )
+from jiaoduan.backends.web.netgate import NetGate
 from jiaoduan.backends.web.settle import SettleTracker
 from jiaoduan.backends.web.tree import (
     WebHandle,
@@ -29,6 +34,7 @@ from jiaoduan.backends.web.tree import (
 )
 from jiaoduan.errors import (
     BACKEND_UNAVAILABLE,
+    DIALOG_OPEN,
     INVALID_ARGS,
     NO_SURFACE,
     NOT_ACTIONABLE,
@@ -36,11 +42,14 @@ from jiaoduan.errors import (
     STALE_REF,
     LayerError,
 )
+from jiaoduan.gate import Policy
 from jiaoduan.model import (
     Action,
     ActionKind,
     CommitFacts,
     Delivery,
+    DialogInfo,
+    DownloadRecord,
     Handle,
     KeyContext,
     Mark,
@@ -207,11 +216,14 @@ SCROLL_JS = """function (dx, dy) {
   let el = this.nodeType === 1 ? this : this.parentElement;
   const tall = (e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1;
   while (el && el !== document.documentElement && !tall(el)) el = el.parentElement;
-  const target = el || document.scrollingElement;
-  const box = target === document.scrollingElement ? {w: innerWidth, h: innerHeight}
+  const target = el || document.scrollingElement || document.documentElement;
+  const box = target === document.scrollingElement || target === document.documentElement
+    ? {w: innerWidth, h: innerHeight}
     : {w: target.clientWidth, h: target.clientHeight};
   target.scrollBy(dx * box.w, dy * box.h);
-  return true;
+  const maxY = Math.max(0, target.scrollHeight - box.h);
+  const pct = maxY > 0 ? Math.min(100, Math.round((target.scrollTop / maxY) * 100)) : 100;
+  return {pct, atBottom: target.scrollTop + box.h >= target.scrollHeight - 2};
 }"""
 
 
@@ -231,6 +243,16 @@ class Page:
     load_seen: asyncio.Event = field(default_factory=asyncio.Event)
     chooser: JsonObject | None = None
     chooser_event: asyncio.Event = field(default_factory=asyncio.Event)
+    context_id: str | None = None
+    opener_target_id: str | None = None
+    cached_generation: int = -1
+    cached_tree: list[RawNode] | None = None
+    netgate: NetGate | None = None
+    dialog_event: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def invalidate(self) -> None:
+        self.cached_tree = None
+        self.cached_generation = -1
 
     def session_for(self, session_id: str) -> Session:
         if session_id == self.session.session_id:
@@ -251,6 +273,9 @@ class WebOptions:
     # The in-page submit guard also stops a person's own clicks (signing in, creating an
     # account). Under the ``allow`` commit policy nothing is gated, so the guard stays out.
     page_guard: bool = True
+    net_gate: bool = False
+    commit_policy: Policy = Policy.ASK
+    downloads_dir: Path | None = None
 
 
 def default_options() -> WebOptions:
@@ -280,10 +305,13 @@ class WebBackend:
         self._conn: Connection | None = None
         self._pages: dict[SurfaceId, Page] = {}
         self._by_target: dict[str, Page] = {}
+        self._contexts: dict[str, str] = {}
         self._next_surface = 1
-        self._tasks: set[asyncio.Task[None]] = set()
+        self._next_context = 1
+        self._tasks: set[asyncio.Task[Any]] = set()
         self._open_lock = asyncio.Lock()
         self._forms: FormSupport | None = None
+        self._downloads_dir = self._options.downloads_dir or paths.downloads_dir()
 
     @property
     def _connection(self) -> Connection:
@@ -311,11 +339,25 @@ class WebBackend:
         conn.on("Target.attachedToTarget", self._on_attached)
         conn.on("Target.detachedFromTarget", self._on_detached)
         conn.on("Target.targetInfoChanged", self._on_target_changed)
+        conn.on("Browser.downloadWillBegin", self._on_download_begin)
+        conn.on("Browser.downloadProgress", self._on_download_progress)
         await conn.send("Target.setDiscoverTargets", {"discover": True})
         await conn.send(
             "Target.setAutoAttach",
             {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True},
         )
+        self._downloads_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
+        try:
+            await conn.send(
+                "Browser.setDownloadBehavior",
+                {
+                    "behavior": "allow",
+                    "downloadPath": str(self._downloads_dir),
+                    "eventsEnabled": True,
+                },
+            )
+        except CdpError as exc:
+            log.debug("Browser.setDownloadBehavior unavailable: %s", exc)
         if front is not None:
             await asyncio.sleep(0.5)
             subprocess.run(["open", "-b", front], check=False)
@@ -323,6 +365,10 @@ class WebBackend:
     async def stop(self) -> None:
         if self._conn is None or self._chrome is None:
             return
+        for ctx_id in tuple(self._contexts.values()):
+            with contextlib.suppress(CdpError, CdpTimeout, CdpDisconnected):
+                await self._conn.send("Target.disposeBrowserContext", {"browserContextId": ctx_id})
+        self._contexts.clear()
         try:
             await self._conn.send("Browser.close", timeout=3)
         except (CdpTimeout, CdpDisconnected) as exc:
@@ -351,10 +397,43 @@ class WebBackend:
         session = self._connection.session(params["sessionId"])
         surface = SurfaceId(f"web:{self._next_surface}")
         self._next_surface += 1
-        page = Page(surface, info["targetId"], session, title=info["title"], url=info["url"])
+        opener_id = info.get("openerId")
+        page = Page(
+            surface,
+            info["targetId"],
+            session,
+            title=info["title"],
+            url=info["url"],
+            context_id=info.get("browserContextId"),
+            opener_target_id=str(opener_id) if opener_id else None,
+        )
         self._pages[surface] = page
         self._by_target[info["targetId"]] = page
+        if opener_id and opener_id in self._by_target:
+            self._by_target[opener_id].tracker.on_opened_surface(self._describe(page))
         self._spawn(self._setup(page))
+
+    def _on_download_begin(self, params: JsonObject) -> None:
+        guid = str(params.get("guid", ""))
+        filename = str(params.get("suggestedFilename") or guid or "download")
+        frame_id = str(params.get("frameId", ""))
+        dest = str(self._downloads_dir / filename)
+        target = next(
+            (p for p in self._pages.values() if p.tracker.main_frame_id == frame_id),
+            None,
+        )
+        if target is None and self._pages:
+            target = next(reversed(self._pages.values()))
+        if target is not None:
+            target.tracker.on_download_begin(guid, filename, dest)
+
+    def _on_download_progress(self, params: JsonObject) -> None:
+        guid = str(params.get("guid", ""))
+        received = int(params.get("receivedBytes", 0))
+        total = int(params.get("totalBytes", 0))
+        state = str(params.get("state", "inProgress"))
+        for page in self._pages.values():
+            page.tracker.on_download_progress(guid, received, total, state)
 
     def _on_detached(self, params: JsonObject) -> None:
         target = params.get("targetId")
@@ -372,12 +451,22 @@ class WebBackend:
     async def _setup(self, page: Page) -> None:
         await self._subscribe(page, page.session)
         await self._enable(page, page.session)
+        if self._options.net_gate:
+            page.netgate = NetGate(
+                page.session,
+                lambda: page.url,
+                self._options.commit_policy,
+                on_block=lambda b: page.tracker.note(
+                    f"network gate blocked {b.method}: {b.reason}"
+                ),
+            )
+            await page.netgate.enable()
         frames = await page.session.send("Page.getFrameTree")
         page.tracker.main_frame_id = frames["frameTree"]["frame"]["id"]
         page.ready.set()
 
     async def _enable(self, page: Page, session: Session) -> None:
-        for domain in ("Page", "Runtime", "DOM", "Accessibility", "Network"):
+        for domain in ("Page", "Runtime", "DOM", "Accessibility", "Network", "Log"):
             await session.send(f"{domain}.enable")
         await session.send("Page.setLifecycleEventsEnabled", {"enabled": True})
         await session.send("Emulation.setFocusEmulationEnabled", {"enabled": True})
@@ -395,9 +484,12 @@ class WebBackend:
     def _subscribe(self, page: Page, session: Session) -> Awaitable[None]:
         tracker = page.tracker
         session.on("Network.requestWillBeSent", tracker.on_request)
-        session.on("Network.responseReceived", tracker.on_response)
+        session.on("Network.responseReceived", lambda p: self._on_response(page, session, p))
         session.on("Network.loadingFinished", tracker.on_finished)
-        session.on("Network.loadingFailed", tracker.on_finished)
+        session.on("Network.loadingFailed", tracker.on_failed)
+        session.on("Runtime.exceptionThrown", lambda p: self._on_exception(page, p))
+        session.on("Runtime.consoleAPICalled", lambda p: self._on_console(page, p))
+        session.on("Log.entryAdded", lambda p: self._on_log(page, p))
         session.on("Page.frameNavigated", tracker.on_navigated)
         session.on("Page.frameStartedLoading", lambda p: tracker.on_frame_loading(p, True))
         session.on("Page.frameStoppedLoading", lambda p: tracker.on_frame_loading(p, False))
@@ -414,13 +506,56 @@ class WebBackend:
         session.on("Target.detachedFromTarget", lambda p: self._on_frame_detached(page, p))
         return _done()
 
+    def _on_response(self, page: Page, session: Session, params: JsonObject) -> None:
+        page.tracker.on_response(params)
+        status = int(params.get("response", {}).get("status", 0))
+        rtype = str(params.get("type", ""))
+        if status >= 400 and rtype in {"XHR", "Fetch"}:
+            request_id = str(params.get("requestId", ""))
+            if request_id:
+                self._spawn(self._capture_error_body(page, session, request_id))
+
+    async def _capture_error_body(
+        self, page: Page, session: Session, request_id: str
+    ) -> None:
+        await asyncio.sleep(0.05)
+        try:
+            res = await session.send("Network.getResponseBody", {"requestId": request_id})
+        except (CdpError, CdpTimeout, CdpDisconnected):
+            return
+        body = str(res.get("body", ""))
+        if body and not res.get("base64Encoded"):
+            page.tracker.record_error_body(request_id, body)
+
+    def _on_exception(self, page: Page, params: JsonObject) -> None:
+        details = params.get("exceptionDetails", {})
+        exc = details.get("exception", {})
+        msg = exc.get("description") or details.get("text") or "uncaught exception"
+        page.tracker.on_error(f"js: {msg}")
+
+    def _on_console(self, page: Page, params: JsonObject) -> None:
+        if params.get("type") != "error":
+            return
+        args = params.get("args", [])
+        parts = [str(a.get("value") or a.get("description") or "") for a in args[:3]]
+        text = " ".join(p for p in parts if p)
+        if text:
+            page.tracker.on_error(f"console.error: {text}")
+
+    def _on_log(self, page: Page, params: JsonObject) -> None:
+        entry = params.get("entry", {})
+        if entry.get("level") == "error":
+            text = str(entry.get("text") or "")
+            if text:
+                page.tracker.on_error(f"log: {text}")
+
     def _on_binding(self, page: Page, params: JsonObject) -> None:
         if params.get("name") != BINDING:
             return
         if params.get("payload") == "submit-blocked":
             page.tracker.note("the page tried to submit a form and the commit guard stopped it")
         else:
-            page.tracker.touch()
+            page.tracker.touch(dom_changed=True)
 
     def _on_context(self, page: Page, session: Session, params: JsonObject) -> None:
         context = params["context"]
@@ -429,10 +564,11 @@ class WebBackend:
             contexts.add(int(context["id"]))
 
     def _on_dialog(self, page: Page, session: Session, params: JsonObject) -> None:
-        kind = params.get("type", "dialog")
-        message = str(params.get("message", ""))[:200]
-        page.tracker.note(f"a {kind} dialog opened and was dismissed: {message}")
-        self._spawn(_ignore(session.send("Page.handleJavaScriptDialog", {"accept": False})))
+        kind = str(params.get("type", "dialog"))
+        message = str(params.get("message", ""))[:300]
+        prompt = str(params.get("defaultPrompt", ""))[:120]
+        page.tracker.set_dialog(DialogInfo(kind=kind, message=message, default_prompt=prompt))
+        page.dialog_event.set()
 
     def _on_chooser(self, page: Page, params: JsonObject) -> None:
         page.chooser = params
@@ -475,10 +611,19 @@ class WebBackend:
     async def describe(self, surface: SurfaceId) -> Surface:
         return self._describe(self._page(surface))
 
-    async def open(self, target: str, *, guard: bool = True) -> Surface:
+    async def open_context(
+        self, target: str, *, guard: bool = True, context: str | None = None
+    ) -> Surface:
+        return await self.open(target, guard=guard, context=context)
+
+    async def open(
+        self, target: str, *, guard: bool = True, context: str | None = None
+    ) -> Surface:
         url = _as_url(target)
+        context_id = await self._resolve_context(context)
         async with self._open_lock:
-            page = await self._blank_page() or await self._new_window()
+            blank = None if context_id is not None else await self._blank_page()
+            page = blank or await self._new_window(context_id=context_id)
             page.reserved = True
         await page.ready.wait()
         if guard:
@@ -486,8 +631,88 @@ class WebBackend:
         await self._navigate(page, url)
         return self._describe(page)
 
+    async def _resolve_context(self, context: str | None) -> str | None:
+        if not context or context == "default":
+            return None
+        if context == "isolated":
+            name = f"isolated-{self._next_context}"
+            self._next_context += 1
+            created = await self._connection.send("Target.createBrowserContext", {})
+            ctx_id = str(created["browserContextId"])
+            self._contexts[name] = ctx_id
+            return ctx_id
+        if context not in self._contexts:
+            created = await self._connection.send("Target.createBrowserContext", {})
+            self._contexts[context] = str(created["browserContextId"])
+        return self._contexts[context]
+
     async def navigate(self, surface: SurfaceId, target: str) -> None:
         await self._navigate(self._page(surface), _as_url(target))
+
+    async def history(self, surface: SurfaceId, action: str) -> str:
+        page = self._page(surface)
+        self._guard_no_dialog(page)
+        page.invalidate()
+        mark = page.tracker.mark()
+        if action == "reload":
+            page.load_seen.clear()
+            await page.session.send("Page.reload", {})
+        elif action in {"back", "forward"}:
+            hist = await page.session.send("Page.getNavigationHistory", {})
+            idx = int(hist["currentIndex"])
+            entries = hist["entries"]
+            target_idx = idx - 1 if action == "back" else idx + 1
+            if target_idx < 0 or target_idx >= len(entries):
+                raise LayerError(
+                    NOT_ACTIONABLE, f"no {action} history entry on {surface}",
+                    delivery=Delivery.NOT_DELIVERED,
+                )
+            page.load_seen.clear()
+            await page.session.send(
+                "Page.navigateToHistoryEntry", {"entryId": int(entries[target_idx]["id"])}
+            )
+        else:
+            raise LayerError(INVALID_ARGS, f"unknown history action {action!r}")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(page.load_seen.wait(), _OPEN_BUDGET)
+        await page.tracker.wait(mark, 2.0)
+        return f"{action}: {page.url}"
+
+    async def respond_dialog(
+        self, surface: SurfaceId, accept: bool, prompt_text: str | None = None
+    ) -> DialogInfo:
+        page = self._page(surface)
+        dialog = page.tracker.pending_dialog
+        if dialog is None:
+            raise LayerError(NOT_ACTIONABLE, f"no JS dialog is open on {surface}")
+        params: JsonObject = {"accept": accept}
+        if prompt_text is not None:
+            params["promptText"] = prompt_text
+        await page.session.send("Page.handleJavaScriptDialog", params)
+        page.tracker.clear_dialog()
+        page.dialog_event.clear()
+        page.invalidate()
+        return dialog
+
+    def downloads(self, surface: SurfaceId | None = None) -> tuple[DownloadRecord, ...]:
+        if surface is not None:
+            return self._page(surface).tracker.all_downloads()
+        out: list[DownloadRecord] = []
+        for page in self._pages.values():
+            out.extend(page.tracker.all_downloads())
+        return tuple(out)
+
+    def pending_dialog(self, surface: SurfaceId) -> DialogInfo | None:
+        return self._page(surface).tracker.pending_dialog
+
+    def _guard_no_dialog(self, page: Page) -> None:
+        dlg = page.tracker.pending_dialog
+        if dlg is not None:
+            raise LayerError(
+                DIALOG_OPEN,
+                f"a {dlg.kind} dialog is blocking {page.surface}: {dlg.message!r}",
+                hint="call dialog(accept=true|false, text=...) before continuing",
+            )
 
     def form_support(self) -> FormSupport:
         from jiaoduan.forms.drivers.web import WebForms
@@ -498,13 +723,18 @@ class WebBackend:
 
     async def _blank_page(self) -> Page | None:
         return next(
-            (p for p in self._pages.values() if p.url == "about:blank" and not p.reserved), None
+            (
+                p for p in self._pages.values()
+                if p.url == "about:blank" and not p.reserved and p.context_id is None
+            ),
+            None,
         )
 
-    async def _new_window(self) -> Page:
-        created = await self._connection.send(
-            "Target.createTarget", {"url": "about:blank", "newWindow": True, "background": True}
-        )
+    async def _new_window(self, *, context_id: str | None = None) -> Page:
+        params: JsonObject = {"url": "about:blank", "newWindow": True, "background": True}
+        if context_id is not None:
+            params["browserContextId"] = context_id
+        created = await self._connection.send("Target.createTarget", params)
         for _ in range(200):
             page = self._by_target.get(created["targetId"])
             if page is not None:
@@ -522,6 +752,8 @@ class WebBackend:
         page.guard_script = added["identifier"]
 
     async def _navigate(self, page: Page, url: str) -> None:
+        self._guard_no_dialog(page)
+        page.invalidate()
         mark = page.tracker.mark()
         page.load_seen.clear()
         result = await page.session.send("Page.navigate", {"url": url})
@@ -535,20 +767,44 @@ class WebBackend:
 
     async def close_surface(self, surface: SurfaceId) -> None:
         page = self._page(surface)
+        ctx_id = page.context_id
         await self._connection.send("Target.closeTarget", {"targetId": page.target_id})
+        still_used = any(
+            p.context_id == ctx_id for p in self._pages.values() if p is not page
+        )
+        if ctx_id and not still_used:
+            for name, cid in list(self._contexts.items()):
+                if cid == ctx_id:
+                    self._contexts.pop(name, None)
+            with contextlib.suppress(CdpError, CdpTimeout, CdpDisconnected):
+                await self._connection.send(
+                    "Target.disposeBrowserContext", {"browserContextId": ctx_id}
+                )
 
     # Reading
 
     async def read_tree(self, surface: SurfaceId) -> list[RawNode]:
         page = self._page(surface)
         await page.ready.wait()
+        self._guard_no_dialog(page)
+        if (
+            page.cached_tree is not None
+            and page.cached_generation == page.tracker.dom_generation
+        ):
+            return page.cached_tree
         for attempt in range(_READ_ATTEMPTS):
             try:
-                return [await self._read_page(page)]
+                tree = [await self._read_page(page)]
+                page.cached_tree = tree
+                page.cached_generation = page.tracker.dom_generation
+                return tree
             except CdpError as exc:  # the document was swapped under the read
                 log.debug("tree read attempt %d failed: %s", attempt, exc)
                 await asyncio.sleep(_READ_RETRY)
-        return [await self._read_page(page)]
+        tree = [await self._read_page(page)]
+        page.cached_tree = tree
+        page.cached_generation = page.tracker.dom_generation
+        return tree
 
     async def _read_page(self, page: Page) -> RawNode:
         tree = await page.session.send("Page.getFrameTree")
@@ -678,6 +934,8 @@ class WebBackend:
 
     async def arm_commit(self, surface: SurfaceId, milliseconds: int) -> None:
         page = self._page(surface)
+        if page.netgate is not None:
+            page.netgate.arm(milliseconds / 1000.0)
         expression = (
             f"window.__jiaoduanGuard && (window.__jiaoduanGuard.armedUntil"
             f" = Date.now() + {int(milliseconds)}); 1"
@@ -699,11 +957,48 @@ class WebBackend:
     async def settle(self, surface: SurfaceId, mark: Mark, budget: float) -> Settle:
         return await self._page(surface).tracker.wait(mark, budget)
 
+    async def wait_stable(self, surface: SurfaceId, quiet_ms: int, timeout: float) -> bool:
+        tracker = self._page(surface).tracker
+        quiet_sec = max(0.05, quiet_ms / 1000.0)
+        deadline = time.monotonic() + timeout
+        while True:
+            if tracker.quiet_for(quiet_sec):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(0.05)
+
+    async def extract_raw(self, surface: SurfaceId, full: bool = False) -> JsonObject:
+        page = self._page(surface)
+        await page.ready.wait()
+        self._guard_no_dialog(page)
+        source = (
+            importlib.resources.files("jiaoduan.extract")
+            .joinpath("inpage.js")
+            .read_text("utf-8")
+        )
+        expr = f"({source})({json.dumps({'full': full})})"
+        params: JsonObject = {"expression": expr, "returnByValue": True}
+        if page.tracker.main_frame_id:
+            world = await page.session.send(
+                "Page.createIsolatedWorld",
+                {"frameId": page.tracker.main_frame_id, "worldName": WORLD},
+            )
+            params["contextId"] = int(world["executionContextId"])
+        res = await page.session.send("Runtime.evaluate", params)
+        value = res.get("result", {}).get("value")
+        if not isinstance(value, dict):
+            raise LayerError(NOT_ACTIONABLE, "could not extract structured content from page")
+        return value
+
     # Input
 
     async def perform(self, surface: SurfaceId, handle: Handle, action: Action) -> Delivery:
         page = self._page(surface)
         web = _web(handle)
+        if action.kind is not ActionKind.DIALOG:
+            self._guard_no_dialog(page)
+        page.invalidate()
         try:
             return await self._perform(page, web, action)
         except CdpTimeout as exc:
@@ -731,6 +1026,8 @@ class WebBackend:
             ActionKind.SET: lambda: self._set_text(page, web, action.text or ""),
             ActionKind.APPEND: lambda: self._append_text(page, web, action.text or ""),
             ActionKind.SCROLL: lambda: self._scroll(page, web, action.direction),
+            ActionKind.SCROLL_TO: lambda: self._scroll_to(page, web),
+            ActionKind.DRAG: lambda: self._drag(page, web, action),
             ActionKind.UPLOAD: lambda: self._upload(page, web, action.paths),
         }
         handler = handlers.get(kind)
@@ -816,19 +1113,47 @@ class WebBackend:
         offset_x, offset_y = await self._frame_offset(page, session)
         return x + offset_x, y + offset_y
 
+    async def _send_may_open_dialog(
+        self, page: Page, method: str, params: JsonObject
+    ) -> None:
+        """Send an input event that may trigger a synchronous JS alert/confirm/prompt."""
+        send_task = asyncio.create_task(
+            page.session.send(method, params, timeout=_INPUT_TIMEOUT)
+        )
+        dlg_task = asyncio.create_task(page.dialog_event.wait())
+        done, pending = await asyncio.wait(
+            {send_task, dlg_task}, return_when=asyncio.FIRST_COMPLETED
+        )
+        for task in pending:
+            if task is dlg_task:
+                task.cancel()
+            else:
+                self._tasks.add(task)
+                task.add_done_callback(self._finish_deferred_input)
+        if send_task in done:
+            await send_task
+
+    def _finish_deferred_input(self, task: asyncio.Task[object]) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled():
+            task.exception()
+
     async def _click(self, page: Page, web: WebHandle, count: int, button: str) -> Delivery:
         x, y = await self._aim(page, web)
         send = page.session.send
         pointer = {"x": x, "y": y}
+        page.dialog_event.clear()
         await send("Input.dispatchMouseEvent", {"type": "mouseMoved", **pointer},
                    timeout=_INPUT_TIMEOUT)
         for click in range(1, count + 1):
             for phase in ("mousePressed", "mouseReleased"):
-                await send(
+                await self._send_may_open_dialog(
+                    page,
                     "Input.dispatchMouseEvent",
                     {"type": phase, **pointer, "button": button, "clickCount": click},
-                    timeout=_INPUT_TIMEOUT,
                 )
+                if page.dialog_event.is_set():
+                    return Delivery.DELIVERED
         return Delivery.DELIVERED
 
     async def _hover(self, page: Page, web: WebHandle) -> Delivery:
@@ -850,7 +1175,7 @@ class WebBackend:
         if text:
             await session.send("Input.insertText", {"text": text}, timeout=_INPUT_TIMEOUT)
         else:
-            await self._press_stroke(session, keymap.parse_chord("Backspace"))
+            await self._press_stroke(page, session, keymap.parse_chord("Backspace"))
         return Delivery.DELIVERED
 
     async def _append_text(self, page: Page, web: WebHandle, text: str) -> Delivery:
@@ -866,9 +1191,47 @@ class WebBackend:
             "left": (-_SCROLL_FRACTION, 0), "right": (_SCROLL_FRACTION, 0),
         }
         dx, dy = vectors[direction]
-        await self._call_on(
+        res = await self._call_on(
             session, web.backend_id, SCROLL_JS, [{"value": dx}, {"value": dy}]
         )
+        info = res.get("result", {}).get("value")
+        if isinstance(info, dict):
+            pct = info.get("pct", 0)
+            edge = " | at bottom" if info.get("atBottom") else ""
+            page.tracker.note(f"scrolled {direction} ({pct}%{edge})")
+        return Delivery.DELIVERED
+
+    async def _scroll_to(self, page: Page, web: WebHandle) -> Delivery:
+        session = page.session_for(web.session_id)
+        await self._call_on(session, web.backend_id, CENTER_JS)
+        return Delivery.DELIVERED
+
+    async def _drag(self, page: Page, web: WebHandle, action: Action) -> Delivery:
+        sx, sy = await self._aim(page, web)
+        if action.target_handle is not None:
+            target = _web(action.target_handle)
+            tx, ty = await self._aim(page, target)
+        elif action.offset is not None:
+            tx, ty = sx + action.offset[0], sy + action.offset[1]
+        else:
+            raise LayerError(INVALID_ARGS, "drag needs a target ref or dx,dy offset")
+        send = page.session.send
+        await send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": sx, "y": sy},
+                   timeout=_INPUT_TIMEOUT)
+        await send("Input.dispatchMouseEvent",
+                   {"type": "mousePressed", "x": sx, "y": sy, "button": "left", "clickCount": 1},
+                   timeout=_INPUT_TIMEOUT)
+        steps = 8
+        for step in range(1, steps + 1):
+            frac = step / steps
+            mx = sx + (tx - sx) * frac
+            my = sy + (ty - sy) * frac
+            await send("Input.dispatchMouseEvent",
+                       {"type": "mouseMoved", "x": mx, "y": my, "button": "left"},
+                       timeout=_INPUT_TIMEOUT)
+        await send("Input.dispatchMouseEvent",
+                   {"type": "mouseReleased", "x": tx, "y": ty, "button": "left", "clickCount": 1},
+                   timeout=_INPUT_TIMEOUT)
         return Delivery.DELIVERED
 
     async def _upload(self, page: Page, web: WebHandle, paths: tuple[str, ...]) -> Delivery:
@@ -905,11 +1268,18 @@ class WebBackend:
 
     async def key(self, surface: SurfaceId, keys: str) -> Delivery:
         page = self._page(surface)
+        self._guard_no_dialog(page)
+        page.invalidate()
+        page.dialog_event.clear()
         for stroke in keymap.parse_keys(keys):
-            await self._press_stroke(page.session, stroke)
+            await self._press_stroke(page, page.session, stroke)
+            if page.dialog_event.is_set():
+                return Delivery.DELIVERED
         return Delivery.DELIVERED
 
-    async def _press_stroke(self, session: Session, stroke: keymap.KeyStroke) -> None:
+    async def _press_stroke(
+        self, page: Page | None, session: Session, stroke: keymap.KeyStroke
+    ) -> None:
         base: JsonObject = {
             "key": stroke.key, "code": stroke.code,
             "windowsVirtualKeyCode": stroke.virtual, "nativeVirtualKeyCode": stroke.virtual,
@@ -921,6 +1291,14 @@ class WebBackend:
             down["unmodifiedText"] = stroke.text
         if stroke.commands:
             down["commands"] = list(stroke.commands)
+        if page is not None and session is page.session:
+            await self._send_may_open_dialog(page, "Input.dispatchKeyEvent", down)
+            if page.dialog_event.is_set():
+                return
+            await self._send_may_open_dialog(
+                page, "Input.dispatchKeyEvent", {**base, "type": "keyUp"}
+            )
+            return
         await session.send("Input.dispatchKeyEvent", down, timeout=_INPUT_TIMEOUT)
         await session.send(
             "Input.dispatchKeyEvent", {**base, "type": "keyUp"}, timeout=_INPUT_TIMEOUT
@@ -935,8 +1313,10 @@ class WebBackend:
         self, surface: SurfaceId, handle: Handle, function: str,
         args: list[object] | None = None,
     ) -> Any:
-        """Run a read-only function on an element and return its JSON result."""
+        """Run a function on an element and return its JSON result."""
         page = self._page(surface)
+        if hasattr(page, "invalidate"):
+            page.invalidate()
         web = _web(handle)
         session = page.session_for(web.session_id)
         encoded = [{"value": a} for a in (args or [])]
@@ -959,17 +1339,21 @@ class WebBackend:
     async def type_keys(self, surface: SurfaceId, handle: Handle, text: str) -> None:
         """Character-by-character key events, for fields that ignore inserted text."""
         page = self._page(surface)
+        if hasattr(page, "invalidate"):
+            page.invalidate()
         web = _web(handle)
         session = page.session_for(web.session_id)
         for character in text:
             if character.isascii() and character.isprintable():
                 stroke = keymap.parse_chord(character if character != " " else "space")
-                await self._press_stroke(session, stroke)
+                await self._press_stroke(None, session, stroke)
             else:
                 await session.send("Input.insertText", {"text": character})
 
     async def insert_text(self, surface: SurfaceId, handle: Handle, text: str) -> None:
         page = self._page(surface)
+        if hasattr(page, "invalidate"):
+            page.invalidate()
         web = _web(handle)
         session = page.session_for(web.session_id)
         await session.send("Input.insertText", {"text": text}, timeout=_INPUT_TIMEOUT)

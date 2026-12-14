@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import json
 import sys
 from collections.abc import Callable, Sequence
@@ -24,6 +25,12 @@ def _parser() -> argparse.ArgumentParser:
     opened = commands.add_parser("open", help="open a URL or an app")
     opened.add_argument("target")
     opened.add_argument("--kind", choices=["web", "mac"])
+    opened.add_argument("--context", help="isolated or named browser context")
+
+    nav = commands.add_parser("nav", help="navigate within the current surface")
+    nav.add_argument("action", choices=["goto", "back", "forward", "reload"])
+    nav.add_argument("url", nargs="?")
+    nav.add_argument("--surface")
 
     observed = commands.add_parser("observe", help="read the UI")
     observed.add_argument("--surface")
@@ -31,6 +38,7 @@ def _parser() -> argparse.ArgumentParser:
     observed.add_argument("--mode", default="auto")
     observed.add_argument("--query")
     observed.add_argument("--role")
+    observed.add_argument("--scroll", action="store_true")
 
     acted = commands.add_parser("act", help="act on a ref")
     acted.add_argument("ref")
@@ -44,9 +52,26 @@ def _parser() -> argparse.ArgumentParser:
     keyed.add_argument("--surface")
     keyed.add_argument("--gate")
 
-    read = commands.add_parser("read", help="plain text of a region")
+    read = commands.add_parser("read", help="read text, markdown, tables, or records")
     read.add_argument("--ref")
     read.add_argument("--surface")
+    read.add_argument("--mode", choices=["text", "markdown", "tables", "records"], default="text")
+    read.add_argument("--max-chars", type=int, default=8000)
+
+    fetched = commands.add_parser("fetch", help="fetch a URL or PDF fast over HTTP or Chrome")
+    fetched.add_argument("url")
+    fetched.add_argument(
+        "--mode", choices=["markdown", "tables", "records"], default="markdown"
+    )
+    fetched.add_argument("--browser", action="store_true", help="skip direct HTTP and use Chrome")
+
+    dlg = commands.add_parser("dialog", help="answer a pending alert/confirm/prompt dialog")
+    dlg.add_argument("decision", choices=["accept", "dismiss"])
+    dlg.add_argument("text", nargs="?")
+    dlg.add_argument("--surface")
+
+    dl = commands.add_parser("downloads", help="list downloads on the current surface")
+    dl.add_argument("--surface")
 
     waited = commands.add_parser("wait", help="wait for a postcondition")
     waited.add_argument("expect", help="JSON postcondition")
@@ -104,6 +129,16 @@ def _parser() -> argparse.ArgumentParser:
     run = commands.add_parser("run", help="run a plan of agents")
     run.add_argument("plan")
     run.add_argument("--dry-run", action="store_true")
+
+    secret = commands.add_parser("secret", help="manage origin-bound secrets for {{secret:NAME}}")
+    secret_cmds = secret.add_subparsers(dest="secret_command", required=True)
+    s_add = secret_cmds.add_parser("add", help="store a password or TOTP seed")
+    s_add.add_argument("name")
+    s_add.add_argument("--origin", action="append", required=True)
+    s_add.add_argument("--kind", choices=["text", "totp"], default="text")
+    secret_cmds.add_parser("list", help="list stored secret names and origins")
+    s_rm = secret_cmds.add_parser("remove", help="delete a stored secret")
+    s_rm.add_argument("name")
     return parser
 
 
@@ -144,11 +179,17 @@ async def _dispatch(options: argparse.Namespace) -> str:
         if command == "surfaces":
             return await client.call("surfaces")
         if command == "open":
-            return await client.call("open", target=options.target, kind=options.kind)
+            return await client.call(
+                "open", target=options.target, kind=options.kind, context=options.context
+            )
+        if command == "nav":
+            return await client.call(
+                "nav", action=options.action, url=options.url, surface=options.surface
+            )
         if command == "observe":
             return await client.call(
                 "observe", surface=options.surface, root=options.root, mode=options.mode,
-                query=options.query, role=options.role,
+                query=options.query, role=options.role, scroll=options.scroll,
             )
         if command == "act":
             return await client.call(
@@ -160,7 +201,21 @@ async def _dispatch(options: argparse.Namespace) -> str:
                 "key", keys=options.keys, surface=options.surface, gate=options.gate
             )
         if command == "read":
-            return await client.call("read", ref=options.ref, surface=options.surface)
+            return await client.call(
+                "read", ref=options.ref, surface=options.surface, mode=options.mode,
+                max_chars=options.max_chars,
+            )
+        if command == "fetch":
+            return await client.call(
+                "fetch", url=options.url, mode=options.mode, fast=not options.browser
+            )
+        if command == "dialog":
+            return await client.call(
+                "dialog", accept=options.decision == "accept", text=options.text,
+                surface=options.surface,
+            )
+        if command == "downloads":
+            return await client.call("downloads", surface=options.surface)
         if command == "wait":
             return await client.call(
                 "wait", expect=_json(options.expect), surface=options.surface,
@@ -255,6 +310,19 @@ def _run_special(options: argparse.Namespace) -> str | None:
         from jiaoduan.orchestrator.run import run_plan
 
         return run_plan(options.plan, dry_run=options.dry_run)
+    if options.command == "secret":
+        from jiaoduan.secrets import Secret, default_store
+
+        store = default_store()
+        if options.secret_command == "add":
+            value = getpass.getpass(f"Secret value for {options.name}: ")
+            store.put(Secret(options.name, value, tuple(options.origin), options.kind))
+            return f"stored secret {options.name}"
+        if options.secret_command == "list":
+            rows = store.listing()
+            return "\n".join(f"{n} ({k}) {', '.join(o)}" for n, k, o in rows) or "no secrets"
+        removed = store.delete(options.name)
+        return f"removed {options.name}" if removed else f"no secret named {options.name}"
     return None
 
 

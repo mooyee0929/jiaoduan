@@ -25,6 +25,7 @@ from jiaoduan import __version__, paths
 from jiaoduan.backends.web.backend import WebBackend, WebOptions
 from jiaoduan.backends.web.cdp import CdpDisconnected, CdpError, CdpTimeout
 from jiaoduan.backends.web.launch import default_profile
+from jiaoduan.backends.web.netgate import NET_GATE_ENV
 from jiaoduan.engine import Engine, jsonable_expect
 from jiaoduan.errors import BACKEND_UNAVAILABLE, INVALID_ARGS, LayerError
 from jiaoduan.gate import POLICY_ENV, Gate, Policy
@@ -46,11 +47,14 @@ MOCK_KEYCHAIN_ENV = "JIAODUAN_MOCK_KEYCHAIN"
 
 def web_options() -> WebOptions:
     profile = os.environ.get(PROFILE_ENV)
+    policy = Policy(os.environ.get(POLICY_ENV, Policy.ASK.value))
     return WebOptions(
         profile=Path(profile) if profile else default_profile(),
         headless=os.environ.get(HEADED_ENV) != "1",
         mock_keychain=os.environ.get(MOCK_KEYCHAIN_ENV) == "1",
-        page_guard=os.environ.get(POLICY_ENV, Policy.ASK.value) != Policy.ALLOW.value,
+        page_guard=policy is not Policy.ALLOW,
+        net_gate=os.environ.get(NET_GATE_ENV) == "1",
+        commit_policy=policy,
     )
 
 
@@ -85,12 +89,25 @@ class Daemon:
             return await engine.list_surfaces(agent)
 
         async def open_surface(agent: str, a: JsonObject) -> str:
-            return await engine.open(agent, str(a["target"]), a.get("kind"))
+            return await engine.open(agent, str(a["target"]), a.get("kind"), a.get("context"))
+
+        async def nav(agent: str, a: JsonObject) -> str:
+            return await engine.nav(
+                agent, str(a["action"]), a.get("url"), a.get("surface")
+            )
+
+        async def dialog(agent: str, a: JsonObject) -> str:
+            return await engine.dialog(
+                agent, bool(a.get("accept", True)), a.get("text"), a.get("surface")
+            )
+
+        async def downloads(agent: str, a: JsonObject) -> str:
+            return engine.downloads(agent, a.get("surface"))
 
         async def observe(agent: str, a: JsonObject) -> str:
             return await engine.observe(
                 agent, a.get("surface"), a.get("root"), a.get("mode", "auto"), a.get("query"),
-                a.get("role"), int(a.get("max_nodes", 300)),
+                a.get("role"), int(a.get("max_nodes", 300)), bool(a.get("scroll", False)),
             )
 
         async def act(agent: str, a: JsonObject) -> str:
@@ -104,7 +121,14 @@ class Daemon:
 
         async def read(agent: str, a: JsonObject) -> str:
             return await engine.read(
-                agent, a.get("ref"), a.get("surface"), int(a.get("max_chars", 8000))
+                agent, a.get("ref"), a.get("surface"), int(a.get("max_chars", 8000)),
+                str(a.get("mode", "text")),
+            )
+
+        async def fetch(agent: str, a: JsonObject) -> str:
+            return await engine.fetch(
+                agent, str(a["url"]), mode=str(a.get("mode", "markdown")),
+                fast=bool(a.get("fast", True)), max_chars=int(a.get("max_chars", 8000)),
             )
 
         async def wait(agent: str, a: JsonObject) -> str:
@@ -121,8 +145,9 @@ class Daemon:
             return f"jiaoduan {__version__} pid {os.getpid()} agents: {agents}"
 
         return {
-            "surfaces": surfaces, "open": open_surface, "observe": observe, "act": act, "key": key,
-            "read": read, "wait": wait, "release": release, "status": status,
+            "surfaces": surfaces, "open": open_surface, "nav": nav, "dialog": dialog,
+            "downloads": downloads, "observe": observe, "act": act, "key": key,
+            "read": read, "fetch": fetch, "wait": wait, "release": release, "status": status,
             **self._form_ops(), **self._adapter_ops(),
         }
 
@@ -197,8 +222,9 @@ class Daemon:
             if op is None:
                 raise LayerError(INVALID_ARGS, f"unknown operation {op_name!r}")
             arguments = request.get("args") or {}
-            response.update(ok=True, text=await op(agent, arguments))
+            response.update(ok=True, text=self.engine.mask(await op(agent, arguments)))
         except LayerError as exc:
+            exc.message = self.engine.mask(exc.message)
             response.update(ok=False, error=_encode(exc))
         except KeyError as exc:
             response.update(ok=False, error=_encode(

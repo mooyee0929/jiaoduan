@@ -40,7 +40,9 @@ def _keep(raw: RawNode, parent_name: str) -> bool:
 
 def _no_children_shown(raw: RawNode) -> bool:
     """A field's inner editor repeats its value; a closed dropdown's options are not on screen."""
-    if raw.role in {Role.TEXTBOX, Role.SEARCHBOX}:
+    if raw.role in {Role.TEXTBOX, Role.SEARCHBOX} or raw.native_role in {
+        "Date", "DateTime", "InputTime",
+    }:
         return True
     return raw.role is Role.COMBOBOX and State.COLLAPSED in raw.states
 

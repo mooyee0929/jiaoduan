@@ -17,8 +17,8 @@ def tools() -> dict[str, Any]:
 def test_every_documented_tool_is_offered_and_nothing_approves_gates() -> None:
     names = set(tools())
     assert names == {
-        "surfaces", "open", "observe", "act", "key", "read", "wait", "form", "fill", "tools",
-        "call", "report",
+        "surfaces", "open", "nav", "observe", "act", "key", "read", "fetch", "dialog",
+        "downloads", "wait", "form", "fill", "tools", "call", "report",
     }
     assert not any("gate" in name or "approve" in name for name in names)
 
