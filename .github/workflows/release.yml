@@ -48,6 +48,10 @@ jobs:
   publish-pypi:
     needs: [build-python]
     runs-on: ubuntu-latest
+    # Must match the environment named in the PyPI trusted publisher.
+    environment:
+      name: pypi
+      url: https://pypi.org/p/jiaoduan
     permissions:
       id-token: write
     steps:
