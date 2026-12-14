@@ -20,7 +20,7 @@ enum DaemonClientError: LocalizedError {
         case .daemonError(let code, let message):
             return "[\(code)] \(message)"
         case .cliNotFound:
-            return "Could not locate `jiaoduan` CLI binary in PATH or Homebrew."
+            return "Could not find the `jiaoduan` command. Install it with `pipx install jiaoduan`, then try again."
         case .commandFailed(let msg):
             return msg
         }

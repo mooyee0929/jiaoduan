@@ -16,6 +16,13 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.13"
+      - name: Check the tag matches the package version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match pyproject version $version" >&2
+            exit 1
+          fi
       - run: uv build
       - uses: actions/upload-artifact@v4
         with:
@@ -27,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build JiaoduanMenu.app bundle
-        run: ./macos/scripts/build_app.sh --no-open
+        run: ./macos/scripts/build_app.sh --no-open --universal
       - name: Archive JiaoduanMenu.app
         run: |
           ditto -c -k --sequesterRsrc --keepParent \

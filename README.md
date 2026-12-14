@@ -83,6 +83,22 @@ uv run jiaoduan doctor
 
 </details>
 
+<details>
+<summary><b>Menu bar app (optional, macOS 14+)</b></summary>
+
+JiaoduanMenu approves gates, manages secrets and signs in to sites from the menu bar. It drives the `jiaoduan` command installed above, so install that first.
+
+1. Download `JiaoduanMenu-macOS.zip` from the [latest release](https://github.com/mooyee0929/jiaoduan/releases/latest), unzip it and move `JiaoduanMenu.app` to `/Applications`.
+2. The app is not signed with an Apple Developer ID, so macOS blocks the first launch. Open it once and close the warning, then go to **System Settings > Privacy & Security**, find the line about JiaoduanMenu and click **Open Anyway**. Or clear the download flag from a terminal:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/JiaoduanMenu.app
+   ```
+
+3. Repeat step 2 after each update. If you gave JiaoduanMenu Accessibility access, macOS ties it to that exact build, so turn it off and on again in **Privacy & Security > Accessibility**.
+
+</details>
+
 <details open>
 <summary><b>Everyday operator commands (login, approvals, secrets)</b></summary>
 
