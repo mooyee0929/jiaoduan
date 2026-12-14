@@ -1,7 +1,7 @@
 """Our own request for a page: one exchange at a time, and no redirect followed unseen.
 
 Blocking; callers run it in a thread. It never sends cookies and never pretends to be a
-browser: the user agent names tenghuang, with the crawler's label when a crawl is asking.
+browser: the user agent names jiaoduan and its version.
 """
 
 from __future__ import annotations

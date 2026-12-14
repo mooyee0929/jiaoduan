@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="1000" height="305" viewBox="0 0 1000 305">
+
+<defs>
+<style>
+  .t { font-family: 'Times New Roman', Times, 'Liberation Serif', 'Nimbus Roman', serif; fill: #1a1a1a; }
+  .m { font-family: Menlo, 'DejaVu Sans Mono', Consolas, 'Liberation Mono', monospace; fill: #1a1a1a; white-space: pre; }
+  .ic { fill: none; stroke: #1a1a1a; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+</style>
+<marker id="ah" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8L10 5L0 9.2z" fill="#1a1a1a"/></marker>
+<marker id="ao" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0.5 0.8L9.5 5L0.5 9.2" fill="none" stroke="#1a1a1a" stroke-width="1.3"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8L10 5L0 9.2z" fill="#b3261e"/></marker>
+<marker id="ab" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8L10 5L0 9.2z" fill="#2f5f9e"/></marker>
+<marker id="ap" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8L10 5L0 9.2z" fill="#6b4fa0"/></marker>
+<marker id="at" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8L10 5L0 9.2z" fill="#13807a"/></marker>
+<marker id="aa" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8L10 5L0 9.2z" fill="#b5650d"/></marker>
+<marker id="agr" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0.8L10 5L0 9.2z" fill="#2e7d4f"/></marker>
+<marker id="aog" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0.5 0.8L9.5 5L0.5 9.2" fill="none" stroke="#2e7d4f" stroke-width="1.3"/></marker>
+<marker id="aor" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0.5 0.8L9.5 5L0.5 9.2" fill="none" stroke="#b3261e" stroke-width="1.3"/></marker>
+<marker id="aob" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0.5 0.8L9.5 5L0.5 9.2" fill="none" stroke="#2f5f9e" stroke-width="1.3"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0.8L10 5L0 9.2z" fill="#9a9a9a"/></marker>
+<pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V7" stroke="#ebcf9f" stroke-width="1.2"/></pattern>
+<pattern id="hatch-dark" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V4" stroke="#1a1a1a" stroke-width="0.9"/></pattern>
+<pattern id="hatch-amber" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V5" stroke="#b5650d" stroke-width="1.2"/></pattern>
+<pattern id="hatch-red" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V4" stroke="#b3261e" stroke-width="0.9"/></pattern>
+<pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="0.8" fill="#2f5f9e"/></pattern>
+
+<symbol id="i-robot" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="2.5"/><path d="M12 7V4"/><circle cx="12" cy="3.2" r="1"/><circle cx="9" cy="12.5" r="1.3"/><circle cx="15" cy="12.5" r="1.3"/><path d="M9.5 16h5"/><path d="M2 12v3M22 12v3"/></symbol>
+<symbol id="i-term" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="1.5"/><path d="M6 9.5l3 2.5-3 2.5"/><path d="M11 15h6"/></symbol>
+<symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.6"/><path d="M4.5 21c.6-4.6 3.6-7 7.5-7s6.9 2.4 7.5 7"/></symbol>
+<symbol id="i-browser" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="1.5"/><path d="M2.5 8.5h19"/><circle cx="5.3" cy="6.3" r=".6"/><circle cx="7.4" cy="6.3" r=".6"/><circle cx="9.5" cy="6.3" r=".6"/><path d="M6 12.5h7M6 15.5h11"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14.5 2.5V7H19"/><path d="M8.5 11h8M8.5 14h8M8.5 17h5"/></symbol>
+<symbol id="i-window" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="2"/><circle cx="5.6" cy="7.6" r=".9"/><circle cx="8.2" cy="7.6" r=".9"/><circle cx="10.8" cy="7.6" r=".9"/><path d="M2.5 10.5h19"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="12" r="4"/><path d="M11.5 12H21.5M18 12v3.5M21 12v2.5"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"/><circle cx="12" cy="12" r="6.6"/></symbol>
+<symbol id="i-server" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="7" rx="1"/><rect x="3.5" y="13.5" width="17" height="7" rx="1"/><circle cx="7" cy="7" r=".8"/><circle cx="7" cy="17" r=".8"/><path d="M11 7h6M11 17h6"/></symbol>
+<symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.6 3.4 2.8 7.5 2.8s7.5-1.2 7.5-2.8v-13"/><path d="M4.5 12c0 1.6 3.4 2.8 7.5 2.8s7.5-1.2 7.5-2.8"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.5 2.5L5 13.5h6l-1 8 8.5-11h-6z"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+
+</defs>
+<rect width="1000" height="305" fill="#ffffff"/>
+<text x="198" y="53" class="t" font-size="12.5" text-anchor="end" style="fill:#6b4fa0">file</text>
+<line x1="210" y1="64" x2="712" y2="64" stroke="#ececec" stroke-width="0.8"/>
+<text x="198" y="83" class="t" font-size="12.5" text-anchor="end" style="fill:#2f5f9e">text · number · date</text>
+<line x1="210" y1="94" x2="712" y2="94" stroke="#ececec" stroke-width="0.8"/>
+<text x="198" y="113" class="t" font-size="12.5" text-anchor="end" style="fill:#13807a">select</text>
+<line x1="210" y1="124" x2="712" y2="124" stroke="#ececec" stroke-width="0.8"/>
+<text x="198" y="143" class="t" font-size="12.5" text-anchor="end" style="fill:#2e7d4f">combobox · listbox</text>
+<line x1="210" y1="154" x2="712" y2="154" stroke="#ececec" stroke-width="0.8"/>
+<text x="198" y="173" class="t" font-size="12.5" text-anchor="end" style="fill:#b5650d">radio · toggle</text>
+<line x1="210" y1="184" x2="712" y2="184" stroke="#ececec" stroke-width="0.8"/>
+<text x="198" y="203" class="t" font-size="12.5" text-anchor="end" font-style="italic" style="fill:#b3261e">page scripts</text>
+<line x1="210" y1="214" x2="712" y2="214" stroke="#ececec" stroke-width="0.8"/>
+<text x="198" y="233" class="t" font-size="12.5" text-anchor="end" style="fill:#4a5a70">re-read</text>
+<line x1="210" y1="244" x2="712" y2="244" stroke="#ececec" stroke-width="0.8"/>
+<line x1="210" y1="34" x2="210" y2="244" stroke="#1a1a1a" stroke-width="1"/>
+<rect x="212" y="41" width="38" height="16" rx="1" fill="#f0ebf8" stroke="#6b4fa0" stroke-width="1"/>
+<text x="231" y="53" class="m" font-size="9.5" text-anchor="middle" style="fill:#6b4fa0">f11</text>
+<rect x="252" y="71" width="30" height="16" rx="1" fill="#e7eff9" stroke="#2f5f9e" stroke-width="1"/>
+<text x="267" y="83" class="m" font-size="9.5" text-anchor="middle" style="fill:#2f5f9e">f1</text>
+<rect x="282" y="71" width="30" height="16" rx="1" fill="#e7eff9" stroke="#2f5f9e" stroke-width="1"/>
+<text x="297" y="83" class="m" font-size="9.5" text-anchor="middle" style="fill:#2f5f9e">f2</text>
+<rect x="312" y="71" width="30" height="16" rx="1" fill="#e7eff9" stroke="#2f5f9e" stroke-width="1"/>
+<text x="327" y="83" class="m" font-size="9.5" text-anchor="middle" style="fill:#2f5f9e">f3</text>
+<rect x="342" y="71" width="30" height="16" rx="1" fill="#e7eff9" stroke="#2f5f9e" stroke-width="1"/>
+<text x="357" y="83" class="m" font-size="9.5" text-anchor="middle" style="fill:#2f5f9e">f4</text>
+<rect x="374" y="101" width="30" height="16" rx="1" fill="#dff2f0" stroke="#13807a" stroke-width="1"/>
+<text x="389" y="113" class="m" font-size="9.5" text-anchor="middle" style="fill:#13807a">f5</text>
+<rect x="406" y="131" width="28" height="16" rx="1" fill="#e4f3ea" stroke="#2e7d4f" stroke-width="1"/>
+<text x="420" y="143" class="m" font-size="9.5" text-anchor="middle" style="fill:#2e7d4f">f6</text>
+<rect x="434" y="131" width="42" height="16" rx="1" fill="#e4f3ea" stroke="#2e7d4f" stroke-width="1"/>
+<text x="455" y="143" class="m" font-size="9.5" text-anchor="middle" style="fill:#2e7d4f">f7↓200</text>
+<rect x="476" y="131" width="26" height="16" rx="1" fill="#e4f3ea" stroke="#2e7d4f" stroke-width="1"/>
+<text x="489" y="143" class="m" font-size="9.5" text-anchor="middle" style="fill:#2e7d4f">f8</text>
+<rect x="504" y="161" width="30" height="16" rx="1" fill="#fdf0dc" stroke="#b5650d" stroke-width="1"/>
+<text x="519" y="173" class="m" font-size="9.5" text-anchor="middle" style="fill:#b5650d">f9</text>
+<rect x="534" y="161" width="30" height="16" rx="1" fill="#fdf0dc" stroke="#b5650d" stroke-width="1"/>
+<text x="549" y="173" class="m" font-size="9.5" text-anchor="middle" style="fill:#b5650d">f10</text>
+<path d="M398 192.0l7 7-7 7-7-7z" fill="#b3261e"/>
+<text x="410" y="203" class="m" font-size="10" style="fill:#b3261e">f1 → "AdaAda"</text>
+<path d="M398 192.0 C398 100 268 94 267 88" fill="none" stroke="#b3261e" stroke-width="0.9" marker-end="url(#ar)" stroke-dasharray="3 2"/>
+<path d="M582 192.0l7 7-7 7-7-7z" fill="#a63d7a"/>
+<text x="594" y="203" class="m" font-size="10" style="fill:#a63d7a">f12 appears</text>
+<path d="M566 38 v-6 h86 v6" fill="none" stroke="#b5650d" stroke-width="1"/>
+<text x="609" y="27" class="t" font-size="11" text-anchor="middle" font-style="italic" style="fill:#b5650d">linger 0.8 s</text>
+<rect x="566" y="34" width="86" height="150" fill="#fdf0dc" fill-opacity="0.8"/>
+<rect x="654" y="221" width="54" height="16" rx="1" fill="#edf0f4" stroke="#4a5a70" stroke-width="1"/>
+<text x="681" y="233" class="m" font-size="9.5" text-anchor="middle" style="fill:#4a5a70">f1…f12</text>
+<line x1="210" y1="258" x2="720" y2="258" stroke="#1a1a1a" stroke-width="1" marker-end="url(#ah)"/>
+<text x="716" y="274" class="t" font-size="11" text-anchor="end" font-style="italic">time</text>
+<text x="210" y="274" class="t" font-size="10.5" font-style="italic" style="fill:#6b6b6b">fill() called</text>
+<text x="708" y="254" class="t" font-size="10.5" text-anchor="end" font-style="italic" style="fill:#6b6b6b">return</text>
+<text x="214" y="292" class="t" font-size="11" font-style="italic" style="fill:#6b6b6b">writes run in kind order (forms/fill.py: _ORDER); after the linger every field is read back, so late changes and new fields show up in the same reply</text>
+<rect x="734" y="44" width="254" height="150" rx="1.5" fill="#edf0f4" stroke="#4a5a70" stroke-width="1.1"/>
+<text x="744" y="64" class="t" font-size="11" font-style="italic" style="fill:#6b6b6b">reply to the model</text>
+<text x="744" y="84" class="m" font-size="10" style="fill:#1a1a1a">fill: 10/11 ok | 1 mismatch</text>
+<text x="744" y="98" class="m" font-size="10" style="fill:#1a1a1a">  | new fields: f12</text>
+<text x="744" y="112" class="m" font-size="10" style="fill:#b3261e">f1 text "First name"</text>
+<text x="744" y="126" class="m" font-size="10" style="fill:#b3261e">   mismatch "AdaAda"</text>
+<text x="744" y="140" class="m" font-size="10" style="fill:#b3261e">   (changed after write)</text>
+<text x="744" y="154" class="m" font-size="10" style="fill:#2e7d4f">f5 select "Country"</text>
+<text x="744" y="168" class="m" font-size="10" style="fill:#2e7d4f">   ok "Taiwan" ev driver</text>
+<text x="744" y="182" class="m" font-size="10" style="fill:#a63d7a">f12 "Visa type" (new)</text>
+<path d="M708 229.0 C724 229.0 722 194 770 195" fill="none" stroke="#4a5a70" stroke-width="1" marker-end="url(#ah)"/>
+</svg>
