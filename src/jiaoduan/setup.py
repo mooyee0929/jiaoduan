@@ -57,17 +57,23 @@ class InitResult:
     command: list[str]
 
 
+def _bundles(folders: tuple[Path, ...], name: str) -> tuple[Path, ...]:
+    return tuple(folder / name for folder in folders)
+
+
 def client_specs(home: Path | None = None) -> tuple[ClientSpec, ...]:
     """Known MCP host configuration files on macOS and Linux."""
     root = home or Path.home()
+    apps: tuple[Path, ...]
     if sys.platform == "darwin":
         claude_desktop = root / "Library/Application Support/Claude/claude_desktop_config.json"
         vscode = root / "Library/Application Support/Code/User/mcp.json"
-        apps: tuple[Path, ...] = (Path("/Applications"), root / "Applications")
+        apps = (Path("/Applications"), root / "Applications")
     else:
         claude_desktop = root / ".config/Claude/claude_desktop_config.json"
         vscode = root / ".config/Code/User/mcp.json"
         apps = ()
+
     codex_home = os.environ.get("CODEX_HOME") if home is None else None
     codex = Path(codex_home) if codex_home else root / ".codex"
     return (
@@ -76,19 +82,19 @@ def client_specs(home: Path | None = None) -> tuple[ClientSpec, ...]:
             "claude-desktop",
             "Claude Desktop",
             claude_desktop,
-            (claude_desktop.parent, *(a / "Claude.app" for a in apps)),
+            (claude_desktop.parent, *_bundles(apps, "Claude.app")),
         ),
         ClientSpec(
             "cursor",
             "Cursor",
             root / ".cursor/mcp.json",
-            (root / ".cursor", *(a / "Cursor.app" for a in apps)),
+            (root / ".cursor", *_bundles(apps, "Cursor.app")),
         ),
         ClientSpec(
             "antigravity",
             "Antigravity",
             root / ".gemini/antigravity/mcp_config.json",
-            (root / ".gemini/antigravity", *(a / "Antigravity.app" for a in apps)),
+            (root / ".gemini/antigravity", *_bundles(apps, "Antigravity.app")),
         ),
         # Only the settings file marks Gemini CLI: Antigravity also lives under ~/.gemini.
         ClientSpec("gemini-cli", "Gemini CLI", root / ".gemini/settings.json"),
