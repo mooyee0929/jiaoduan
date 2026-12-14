@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import sys
 
-from common import AMBER, BLUE, MUTED, RED, line, rect, svg, t
+from common import MUTED, RED, line, rect, svg, t
 
 # (task, {arm: (input_tokens, passed_of_3)}) from bench/published/2026-11-09.jsonl via README
 DATA: list[tuple[str, dict[str, tuple[int, int]]]] = [
@@ -19,9 +19,11 @@ DATA: list[tuple[str, dict[str, tuple[int, int]]]] = [
     ("mac-save", {"C": (22944, 3), "D": (24586, 3)}),
 ]
 ARMS = ["A", "B", "C", "D"]
-FILL = {"A": "url(#hatch-amber)", "B": "#e9a59c", "C": "url(#dots)", "D": BLUE}
-BG = {"A": "#fff7ec", "B": "#e9a59c", "C": "#eef4fb", "D": BLUE}
-STROKE = {"A": AMBER, "B": RED, "C": BLUE, "D": BLUE}
+# solid, saturated colours: competitors gray / red, jiaoduan blue / green
+FILL = {"A": "#8b949e", "B": "#f85149", "C": "#4c9cf5", "D": "#3fb950"}
+BG = FILL
+STROKE = {"A": "#6e7681", "B": "#d1352f", "C": "#2f7fd8", "D": "#2a9d3f"}
+D_TEXT = "#1f7a33"
 NAMES = {
     "A": "A  screenshots + coordinates",
     "B": "B  accessibility snapshots",
@@ -77,7 +79,7 @@ for gi, (task, arms) in enumerate(DATA):
             o.append(t(x + bw / 2, yy - 4, f"{ok}/3", 9, anchor="middle", fill=RED, weight="700"))
         if a == "D" and "B" in arms:
             pct = round((tok / arms["B"][0] - 1) * 100)
-            o.append(t(x + bw / 2 + 3.5, yy - 4, f"{pct:+d}%".replace("-", "−"), 9.5, anchor="start", fill=BLUE, weight="700", rotate=-90))
+            o.append(t(x + bw / 2 + 3.5, yy - 4, f"{pct:+d}%".replace("-", "−"), 9.5, anchor="start", fill=D_TEXT, weight="700", rotate=-90))
     o.append(line(gx + group_w, Y0, gx + group_w, Y0 + 4, marker=None, width=0.8))
     o.append(t(gx + group_w / 2 + 4, Y0 + 14, task, 11, anchor="end", rotate=-32, cls="t"))
 
@@ -88,7 +90,7 @@ o.append(line(X0 + 5 * group_w, Y1, X0 + 5 * group_w, Y0, marker=None, color="#b
 o.append(t(X0 + 3.2 * group_w, Y1 + 14, "web forms", 11, italic=True, fill=MUTED, anchor="middle"))
 
 
-o.append(t((X0 + X1) / 2, H - 8, "(a) Input tokens per task. Red: runs passed, when fewer than 3/3. Blue: D vs B", 13, anchor="middle"))
+o.append(t((X0 + X1) / 2, H - 8, "(a) Input tokens per task. Red: runs passed, when fewer than 3/3. Green: D vs B", 13, anchor="middle"))
 
 # ---- (b) pass rate per arm
 PX0, PX1 = 770, 975
