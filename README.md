@@ -57,29 +57,44 @@
 
 ## Quick Start
 
-```bash
-uv sync --extra mac          # drop --extra mac on Linux; add --extra pdf for PDF reading
-uv run jiaoduan init         # registers jiaoduan-mcp with Claude / Cursor / Antigravity
-uv run jiaoduan doctor       # checks Chrome, Accessibility permissions, Keychain, and daemon
+Needs Python 3.11+ and Google Chrome. On macOS, Touch ID support comes with the install.
 
-# Optional (macOS): build & launch the native SwiftUI menu bar companion app (Touch ID gate approval)
+```bash
+pipx install jiaoduan        # or: uv tool install jiaoduan; add [pdf] for PDF reading
+jiaoduan init                # registers jiaoduan-mcp with the MCP clients it finds
+jiaoduan doctor              # checks Chrome, permissions, Keychain, approvals and the daemon
+```
+
+Restart your MCP client and ask it to open a page. The daemon starts on the first tool call and stops after 30 idle minutes.
+
+<details>
+<summary><b>From a source checkout</b></summary>
+
+```bash
+uv sync                      # add --extra pdf for PDF reading
+uv run jiaoduan init
+uv run jiaoduan doctor
+
+# Optional (macOS): build & launch the menu bar companion app (gate approvals, secrets, sign-in)
 ./macos/scripts/build_app.sh
 ```
+
+</details>
 
 <details open>
 <summary><b>Everyday operator commands (login, approvals, secrets)</b></summary>
 
 ```bash
 # 1. Sign in once on the dedicated Chrome profile (opens a visible window)
-uv run jiaoduan login https://example.com
+jiaoduan login https://example.com
 
-# 2. Approve a paused commit from your own terminal (never inside the model's tools)
-uv run jiaoduan gate list
-uv run jiaoduan gate approve g3
+# 2. Approve a paused commit (the daemon then asks for Touch ID or your password)
+jiaoduan gate list
+jiaoduan gate approve g3
 
 # 3. Store origin-bound passwords & 2FA seeds outside the AI's context
-uv run jiaoduan secret add github_pass --origin https://github.com
-uv run jiaoduan secret add github_2fa  --origin https://github.com --kind totp
+jiaoduan secret add github_pass --origin https://github.com
+jiaoduan secret add github_2fa  --origin https://github.com --kind totp
 ```
 
 Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`; values resolve only on the matching origin and are masked in every reply. Policy is set via `JIAODUAN_COMMIT=ask` (default), `deny`, or `allow`, and `JIAODUAN_NET_GATE=1` adds CDP `Fetch` interception on mutating requests.
@@ -254,7 +269,7 @@ Run with `jiaoduan run plan.toml`. Workers share one browser with per-surface cl
 ## Development
 
 ```bash
-uv sync --extra dev --extra mac --extra pdf
+uv sync --extra dev --extra pdf
 uv run pytest                  # unit tests, no browser
 uv run pytest -m chrome        # real headless Chrome E2E suite
 uv run pytest -m mac           # real Accessibility against a Cocoa fixture app
@@ -263,4 +278,8 @@ uv run mypy && uv run ruff check src tests bench
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md). Personal, research, educational and other noncommercial use is free; commercial use needs a separate license from the author.
+[PolyForm Noncommercial 1.0.0](LICENSE.md). Personal, research, educational and other noncommercial use is free.
+
+**Commercial use** (inside a company, in a paid product or service, or for client work) needs a separate license. Open an issue titled "Commercial license" with the [`commercial-license`](https://github.com/mooyee0929/jiaoduan/issues/new?labels=commercial-license&title=Commercial%20license) label, saying who you are and how you plan to use jiaoduan; you will get a reply with terms. Leave out anything confidential: issues are public.
+
+Security problems go through [private vulnerability reporting](SECURITY.md), not public issues. Changes are listed in the [changelog](CHANGELOG.md).

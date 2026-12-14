@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to jiaoduan are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/); while jiaoduan is at 0.x, a minor version may change behaviour.
+
+## [Unreleased]
+
+## [0.1.0] - unreleased
+
+The first public release.
+
+### Added
+
+- **Reading:** `fetch` and `read` turn pages, tables and PDFs into Markdown, CSV or JSONL, over plain HTTP first and through Chrome only when a page needs JavaScript.
+- **Acting:** `observe` and `act` work with an accessibility tree of `[eN]` refs that survive re-renders, report what changed after each action, and grade every result with an evidence level (`none`, `tree`, `driver`, `network`).
+- **Forms:** `form` and `fill` inspect and fill a whole form in one call, including React inputs, comboboxes, long virtual lists, hidden file inputs, dates, ranges and rich text, then read every field back to catch late changes.
+- **Native apps:** macOS apps work through the Accessibility API, without moving the pointer or taking focus.
+- **Commit gate:** irreversible actions wait for a person. On macOS the daemon asks for Touch ID or the login password before an approval counts. `JIAODUAN_NET_GATE=1` also blocks unarmed and cross-origin writes at the network layer.
+- **Secrets:** passwords and TOTP seeds are bound to origins, stored in the macOS Keychain (or a 0600 file on Linux), and masked in every reply.
+- **Adapters and plans:** data-only TOML adapters for repeated site tasks, and multi-agent plans that share one browser safely.
+- **Operator tools:** `jiaoduan init` registers the MCP server with Claude Code, Claude Desktop, Cursor and Antigravity; `jiaoduan doctor` checks the setup; `jiaoduan login`, `gate` and `secret` cover the rest.
+- **JiaoduanMenu:** a macOS menu bar app for approving gates, managing secrets, signing in to sites and running checks.
+- **Benchmark:** a published comparison against screenshot and snapshot agents on ten tasks (`bench/`).
+
+[Unreleased]: https://github.com/mooyee0929/jiaoduan/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/mooyee0929/jiaoduan/releases/tag/v0.1.0

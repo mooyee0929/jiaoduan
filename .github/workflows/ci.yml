@@ -23,6 +23,13 @@ jobs:
       - run: uv run ruff check src tests bench
       - run: uv run mypy
       - run: uv run pytest
+      - name: End-to-end tests against headless Chrome
+        if: matrix.python-version == '3.13'
+        run: |
+          # Ubuntu 24.04 restricts unprivileged user namespaces, which Chrome's sandbox needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          google-chrome --version
+          uv run pytest -m chrome
       - if: matrix.python-version == '3.13'
         run: uv build
 
