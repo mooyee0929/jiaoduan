@@ -80,6 +80,23 @@ def test_doctor_runs_and_formats_json(
     assert payload["checks"]
 
 
+def test_doctor_survives_a_chrome_that_is_slow_to_report_its_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+
+    from jiaoduan import setup
+
+    def slow(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(argv, 3.0)
+
+    monkeypatch.setattr(setup, "find_chrome", lambda: "/opt/chrome")
+    monkeypatch.setattr(setup.subprocess, "run", slow)
+    check = setup._check_chrome()
+    assert check.status == "ok"
+    assert check.detail == "/opt/chrome (version unknown: `--version` took over 3 s)"
+
+
 def _file_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Keep CLI secret commands off the real login Keychain."""
     from jiaoduan.secrets.store import FileSecretStore

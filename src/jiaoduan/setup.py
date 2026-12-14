@@ -171,8 +171,10 @@ def _check_chrome() -> DiagnosticCheck:
         )
         if out.returncode == 0 and out.stdout.strip():
             detail = f"{out.stdout.strip()} ({chrome})"
-    except OSError:
-        pass
+    except subprocess.TimeoutExpired:
+        detail = f"{chrome} (version unknown: `--version` took over 3 s)"
+    except OSError as exc:
+        detail = f"{chrome} (version unknown: {exc.strerror or exc})"
     return DiagnosticCheck("chrome", "ok", detail)
 
 
