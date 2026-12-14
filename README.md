@@ -106,7 +106,7 @@ Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`
 
 <img src="docs/assets/benchmark.svg" alt="Grouped bar chart of input tokens per task for arms A to D on a log scale, plus pass totals per arm" width="100%">
 
-<sub><b>Figure 4.</b> Benchmark of 2026-11-09 (<code>claude-sonnet-5-5</code>, 3 runs per cell). (a) Mean input tokens per run, log scale. Red labels give runs passed where fewer than 3/3; blue labels give arm D against arm B. jiaoduan is not the cheapest on every read-only task (<code>orders-count</code>, <code>doc-lookup</code>). (b) Pass totals per arm.</sub>
+<sub><b>Figure 4.</b> Benchmark of 2026-11-09 (<code>claude-sonnet-5-5</code>, 3 runs per cell). (a) Mean input tokens per run, log scale. Red labels give runs passed where fewer than 3/3; green labels give arm D against arm B. jiaoduan is not the cheapest on every read-only task (<code>orders-count</code>, <code>doc-lookup</code>). (b) Pass totals per arm.</sub>
 
 | Arm | Interface | Web tasks passed | macOS tasks passed |
 | --- | --- | --- | --- |
