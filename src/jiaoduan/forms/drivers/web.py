@@ -32,9 +32,6 @@ _COMMIT_WAIT = 1.2
 _COMMIT_POLL = 0.1
 _OPTION_POLL = 0.1
 _SCROLL_PAGES = 25
-# Virtual lists redraw on the scroll event, which waits for the next frame; with software
-# rendering (CI runners, remote desktops) that frame can come after the action settles.
-_SCROLL_REDRAW_WAIT = 1.5
 
 # Naming helpers shared by the page scripts below.
 _LABEL_HELPERS = """
@@ -630,20 +627,6 @@ def _visible_options(nodes: Sequence[Node]) -> list[Node]:
     ]
 
 
-async def _options_after_scroll(ctx: DriverContext, seen: set[str]) -> list[Node]:
-    """The options once the list shows one not in ``seen``, or as they are when time runs out.
-
-    Running out of time means the list ended, so only the last page pays for the wait.
-    """
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + _SCROLL_REDRAW_WAIT
-    while True:
-        options = _visible_options(await ctx.nodes())
-        if {n.name for n in options} - seen or loop.time() >= deadline:
-            return options
-        await asyncio.sleep(0.1)
-
-
 async def _wait_for_options(ctx: DriverContext, known: set[Handle]) -> list[Node]:
     """Options that appeared since ``known`` was taken: older ones belong to other widgets.
 
@@ -765,7 +748,7 @@ class ListboxPopupDriver:
             if last.handle is None:
                 break
             await ctx.act(last.handle, Action(ActionKind.SCROLL), budget=0.4)
-            options = await _options_after_scroll(ctx, seen)
+            options = _visible_options(await ctx.nodes())
             if not options or {n.name for n in options} <= seen:
                 break
         return None, ()
