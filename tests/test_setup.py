@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import io
 import json
+import tomllib
 from pathlib import Path
 
 import pytest
 
 from jiaoduan import cli
 from jiaoduan.errors import INVALID_ARGS, LayerError
-from jiaoduan.setup import format_doctor, format_init, init_mcp_clients, run_doctor
+from jiaoduan.setup import (
+    _check_clients,
+    format_doctor,
+    format_init,
+    init_mcp_clients,
+    run_doctor,
+    upsert_toml_table,
+)
 
 
 def test_init_preserves_existing_mcp_servers_and_keys(tmp_path: Path) -> None:
@@ -158,3 +166,88 @@ def test_init_keeps_the_config_file_permissions(tmp_path: Path) -> None:
     cfg.chmod(0o600)
     init_mcp_clients(["cursor"], home=tmp_path)
     assert cfg.stat().st_mode & 0o777 == 0o600
+
+
+def test_init_writes_gemini_cli_settings_and_keeps_its_other_keys(tmp_path: Path) -> None:
+    cfg = tmp_path / ".gemini/settings.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(json.dumps({"security": {"auth": "oauth"}, "mcpServers": {"x": {}}}))
+    init_mcp_clients(["gemini-cli"], mode="uvx", home=tmp_path)
+    data = json.loads(cfg.read_text(encoding="utf-8"))
+    assert data["security"] == {"auth": "oauth"}
+    assert set(data["mcpServers"]) == {"x", "jiaoduan"}
+
+
+def test_antigravity_alone_does_not_count_as_gemini_cli(tmp_path: Path) -> None:
+    (tmp_path / ".gemini/antigravity").mkdir(parents=True)
+    results = init_mcp_clients(home=tmp_path, dry_run=True)
+    assert [r.client for r in results] == ["antigravity"]
+
+
+def test_init_writes_vscode_servers_with_a_stdio_type(tmp_path: Path) -> None:
+    results = init_mcp_clients(["vscode"], mode="uvx", home=tmp_path)
+    data = json.loads(results[0].path.read_text(encoding="utf-8"))
+    assert "mcpServers" not in data
+    entry = data["servers"]["jiaoduan"]
+    assert entry["type"] == "stdio"
+    assert entry["args"] == ["--from", "jiaoduan", "jiaoduan-mcp"]
+
+
+def test_init_writes_codex_toml_and_keeps_the_rest(tmp_path: Path) -> None:
+    cfg = tmp_path / ".codex/config.toml"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(
+        'model = "o4"  # keep me\n\n'
+        '[projects."/work"]\ntrust_level = "trusted"\n\n'
+        "[mcp_servers.jiaoduan]\ncommand = \"old\"\n\n"
+        "[mcp_servers.jiaoduan.env]\nX = \"1\"\n\n"
+        '[mcp_servers.other]\ncommand = "npx"\n',
+        encoding="utf-8",
+    )
+    cfg.chmod(0o600)
+    init_mcp_clients(["codex"], mode="uvx", home=tmp_path)
+    init_mcp_clients(["codex"], mode="uvx", home=tmp_path)
+    text = cfg.read_text(encoding="utf-8")
+    data = tomllib.loads(text)
+    assert "# keep me" in text
+    assert data["model"] == "o4"
+    assert data["projects"]["/work"] == {"trust_level": "trusted"}
+    assert data["mcp_servers"]["other"] == {"command": "npx"}
+    assert data["mcp_servers"]["jiaoduan"]["args"] == ["--from", "jiaoduan", "jiaoduan-mcp"]
+    assert "env" not in data["mcp_servers"]["jiaoduan"]
+    assert text.count("[mcp_servers.jiaoduan]") == 1
+    assert cfg.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "model = \n",
+        "mcp_servers = { jiaoduan = { command = \"x\" } }\n",
+    ],
+)
+def test_init_leaves_a_codex_config_it_cannot_update_untouched(
+    tmp_path: Path, content: str
+) -> None:
+    cfg = tmp_path / ".codex/config.toml"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(content, encoding="utf-8")
+    with pytest.raises(LayerError) as exc_info:
+        init_mcp_clients(["codex"], home=tmp_path)
+    assert exc_info.value.code == INVALID_ARGS
+    assert cfg.read_text(encoding="utf-8") == content
+
+
+def test_upsert_toml_table_matches_quoted_names_and_starts_an_empty_file() -> None:
+    quoted = '[mcp_servers."jiaoduan"]\ncommand = "old"\n'
+    assert tomllib.loads(upsert_toml_table(quoted, "mcp_servers.jiaoduan", {"command": "新"})) == {
+        "mcp_servers": {"jiaoduan": {"command": "新"}}
+    }
+    assert upsert_toml_table("", "a.b", {"args": []}) == "[a.b]\nargs = []\n"
+
+
+def test_doctor_sees_jiaoduan_in_codex_and_vscode_configs(tmp_path: Path) -> None:
+    init_mcp_clients(["codex", "vscode"], home=tmp_path)
+    check = _check_clients(tmp_path)
+    assert check.status == "ok"
+    assert check.detail == "configured: codex, vscode"

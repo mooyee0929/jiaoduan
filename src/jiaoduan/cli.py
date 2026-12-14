@@ -151,7 +151,7 @@ def _parser() -> argparse.ArgumentParser:
     init_cmd.add_argument(
         "--client",
         action="append",
-        help="target client (claude-code, claude-desktop, cursor, antigravity, all)",
+        help="target client; repeat for several (default: those found on this machine)",
     )
     init_cmd.add_argument(
         "--mode",

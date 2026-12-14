@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from importlib import metadata
@@ -23,6 +26,7 @@ from jiaoduan.secrets.store import atomic_write, default_store
 
 Status = Literal["ok", "warn", "fail"]
 CommandMode = Literal["auto", "installed", "uvx"]
+ConfigFormat = Literal["json", "toml"]
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,9 @@ class ClientSpec:
     label: str
     config_path: Path
     detect: tuple[Path, ...] = ()
+    servers_key: str = "mcpServers"
+    config_format: ConfigFormat = "json"
+    stdio_type: bool = False
 
 
 @dataclass(frozen=True)
@@ -55,10 +62,14 @@ def client_specs(home: Path | None = None) -> tuple[ClientSpec, ...]:
     root = home or Path.home()
     if sys.platform == "darwin":
         claude_desktop = root / "Library/Application Support/Claude/claude_desktop_config.json"
+        vscode = root / "Library/Application Support/Code/User/mcp.json"
         apps: tuple[Path, ...] = (Path("/Applications"), root / "Applications")
     else:
         claude_desktop = root / ".config/Claude/claude_desktop_config.json"
+        vscode = root / ".config/Code/User/mcp.json"
         apps = ()
+    codex_home = os.environ.get("CODEX_HOME") if home is None else None
+    codex = Path(codex_home) if codex_home else root / ".codex"
     return (
         ClientSpec("claude-code", "Claude Code", root / ".claude.json", (root / ".claude",)),
         ClientSpec(
@@ -79,7 +90,28 @@ def client_specs(home: Path | None = None) -> tuple[ClientSpec, ...]:
             root / ".gemini/antigravity/mcp_config.json",
             (root / ".gemini/antigravity", *(a / "Antigravity.app" for a in apps)),
         ),
+        # Only the settings file marks Gemini CLI: Antigravity also lives under ~/.gemini.
+        ClientSpec("gemini-cli", "Gemini CLI", root / ".gemini/settings.json"),
+        ClientSpec(
+            "codex",
+            "Codex CLI",
+            codex / "config.toml",
+            (codex,),
+            servers_key="mcp_servers",
+            config_format="toml",
+        ),
+        ClientSpec(
+            "vscode",
+            "VS Code",
+            vscode,
+            (vscode.parent,),
+            servers_key="servers",
+            stdio_type=True,
+        ),
     )
+
+
+CLIENT_IDS = ", ".join(spec.id for spec in client_specs())
 
 
 def find_menu_app(search_roots: tuple[Path, ...] | None = None) -> Path | None:
@@ -247,21 +279,19 @@ def _check_extras() -> DiagnosticCheck:
     return DiagnosticCheck("packages", "ok", ", ".join(parts))
 
 
+def _registered(spec: ClientSpec) -> bool:
+    """Whether the client's config already names jiaoduan; unreadable configs count as no."""
+    try:
+        text = spec.config_path.read_text(encoding="utf-8")
+        data = tomllib.loads(text) if spec.config_format == "toml" else json.loads(text)
+    except (OSError, ValueError):
+        return False
+    servers = data.get(spec.servers_key) if isinstance(data, dict) else None
+    return isinstance(servers, dict) and "jiaoduan" in servers
+
+
 def _check_clients(home: Path | None = None) -> DiagnosticCheck:
-    configured: list[str] = []
-    for spec in client_specs(home):
-        if not spec.config_path.exists():
-            continue
-        try:
-            data = json.loads(spec.config_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        if (
-            isinstance(data, dict)
-            and isinstance(data.get("mcpServers"), dict)
-            and "jiaoduan" in data["mcpServers"]
-        ):
-            configured.append(spec.id)
+    configured = [spec.id for spec in client_specs(home) if _registered(spec)]
     if configured:
         return DiagnosticCheck("mcp-clients", "ok", f"configured: {', '.join(configured)}")
     return DiagnosticCheck(
@@ -330,6 +360,88 @@ def _register_with_claude_cli(claude_cli: str, cmd: list[str], runner: Runner) -
         )
 
 
+def _server_entry(spec: ClientSpec, cmd: list[str]) -> dict[str, Any]:
+    entry: dict[str, Any] = {"type": "stdio"} if spec.stdio_type else {}
+    entry.update(command=cmd[0], args=cmd[1:])
+    return entry
+
+
+def _existing_mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777 if path.exists() else 0o644
+
+
+def _write_json_config(spec: ClientSpec, entry: dict[str, Any], *, dry_run: bool) -> None:
+    path = spec.config_path
+    file_mode = _existing_mode(path)
+    raw: Any = {}
+    if path.exists():
+        try:
+            content = path.read_text(encoding="utf-8")
+            raw = json.loads(content) if content.strip() else {}
+        except (OSError, json.JSONDecodeError) as exc:
+            raise LayerError(
+                INVALID_ARGS,
+                f"could not parse {path}: {exc}",
+                hint="fix invalid JSON (comments included) in that file before `jiaoduan init`",
+            ) from exc
+        if not isinstance(raw, dict):
+            raise LayerError(INVALID_ARGS, f"expected a JSON object in {path}")
+    servers = raw.get(spec.servers_key)
+    if servers is None:
+        servers = raw[spec.servers_key] = {}
+    elif not isinstance(servers, dict):
+        raise LayerError(INVALID_ARGS, f"{spec.servers_key} in {path} is not a JSON object")
+    servers["jiaoduan"] = entry
+    if not dry_run:
+        atomic_write(path, json.dumps(raw, indent=2) + "\n", mode=file_mode)
+
+
+_TOML_TABLE = re.compile(r"^\s*\[\[?([^\[\]]+)\]\]?\s*(#.*)?$")
+
+
+def upsert_toml_table(text: str, table: str, values: dict[str, Any]) -> str:
+    """``text`` with ``[table]`` and its subtables replaced by ``values``; the rest kept as is.
+
+    Values are written as JSON literals, which TOML reads the same for strings and lists.
+    """
+    kept: list[str] = []
+    inside = False
+    for line in text.splitlines(keepends=True):
+        header = _TOML_TABLE.match(line)
+        if header:
+            name = re.sub(r'[\s"]', "", header.group(1))
+            inside = name == table or name.startswith(table + ".")
+        if not inside:
+            kept.append(line)
+    body = "".join(kept).rstrip("\n")
+    lines = [f"[{table}]"] + [
+        f"{key} = {json.dumps(value, ensure_ascii=False)}" for key, value in values.items()
+    ]
+    return (body + "\n\n" if body else "") + "\n".join(lines) + "\n"
+
+
+def _write_toml_config(spec: ClientSpec, entry: dict[str, Any], *, dry_run: bool) -> None:
+    path = spec.config_path
+    file_mode = _existing_mode(path)
+    hint = f"add a [{spec.servers_key}.jiaoduan] table to {path} by hand"
+    try:
+        current = path.read_text(encoding="utf-8") if path.exists() else ""
+        tomllib.loads(current)
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise LayerError(INVALID_ARGS, f"could not parse {path}: {exc}", hint=hint) from exc
+    updated = upsert_toml_table(current, f"{spec.servers_key}.jiaoduan", entry)
+    try:
+        written = tomllib.loads(updated).get(spec.servers_key, {}).get("jiaoduan")
+    except tomllib.TOMLDecodeError as exc:
+        raise LayerError(
+            INVALID_ARGS, f"could not add jiaoduan to {path}: {exc}", hint=hint
+        ) from exc
+    if written != entry:
+        raise LayerError(INVALID_ARGS, f"could not add jiaoduan to {path}", hint=hint)
+    if not dry_run:
+        atomic_write(path, updated, mode=file_mode)
+
+
 def init_mcp_clients(
     targets: list[str] | None = None,
     *,
@@ -358,56 +470,19 @@ def init_mcp_clients(
         chosen = [spec for spec in specs.values() if _client_detected(spec)]
 
     cmd = resolve_mcp_command(mode)
-    entry: dict[str, Any] = {"command": cmd[0], "args": cmd[1:]}
+    status: Literal["configured", "would-configure"] = (
+        "would-configure" if dry_run else "configured"
+    )
     results: list[InitResult] = []
     for spec in chosen:
         if spec.id == "claude-code" and claude_cli is not None:
             if not dry_run:
                 _register_with_claude_cli(claude_cli, cmd, runner)
-            results.append(
-                InitResult(
-                    client=spec.id,
-                    label=spec.label,
-                    path=spec.config_path,
-                    status="would-configure" if dry_run else "configured",
-                    command=cmd,
-                )
-            )
-            continue
-        file_mode = 0o644
-        if spec.config_path.exists():
-            file_mode = spec.config_path.stat().st_mode & 0o777
-            try:
-                content = spec.config_path.read_text(encoding="utf-8")
-                raw = json.loads(content) if content.strip() else {}
-            except (OSError, json.JSONDecodeError) as exc:
-                raise LayerError(
-                    INVALID_ARGS,
-                    f"could not parse {spec.config_path}: {exc}",
-                    hint="fix invalid JSON in that config file before running `jiaoduan init`",
-                ) from exc
-            if not isinstance(raw, dict):
-                raise LayerError(INVALID_ARGS, f"expected a JSON object in {spec.config_path}")
+        elif spec.config_format == "toml":
+            _write_toml_config(spec, _server_entry(spec, cmd), dry_run=dry_run)
         else:
-            raw = {}
-        servers = raw.get("mcpServers")
-        if servers is None:
-            servers = {}
-            raw["mcpServers"] = servers
-        elif not isinstance(servers, dict):
-            raise LayerError(INVALID_ARGS, f"mcpServers in {spec.config_path} is not a JSON object")
-        servers["jiaoduan"] = entry
-        if not dry_run:
-            atomic_write(spec.config_path, json.dumps(raw, indent=2) + "\n", mode=file_mode)
-        results.append(
-            InitResult(
-                client=spec.id,
-                label=spec.label,
-                path=spec.config_path,
-                status="would-configure" if dry_run else "configured",
-                command=cmd,
-            )
-        )
+            _write_json_config(spec, _server_entry(spec, cmd), dry_run=dry_run)
+        results.append(InitResult(spec.id, spec.label, spec.config_path, status, cmd))
     return results
 
 
@@ -415,7 +490,7 @@ def format_init(results: list[InitResult]) -> str:
     if not results:
         return (
             "No MCP clients found on this machine, so nothing was changed.\n"
-            "Name one with --client (claude-code, claude-desktop, cursor, antigravity, all)."
+            f"Name one with --client ({CLIENT_IDS}, all)."
         )
     lines = []
     for res in results:

@@ -17,7 +17,7 @@ The first public release.
 - **Commit gate:** irreversible actions wait for a person. On macOS the daemon asks for Touch ID or the login password before an approval counts. `JIAODUAN_NET_GATE=1` also blocks unarmed and cross-origin writes at the network layer.
 - **Secrets:** passwords and TOTP seeds are bound to origins, stored in the macOS Keychain (or a 0600 file on Linux), and masked in every reply.
 - **Adapters and plans:** data-only TOML adapters for repeated site tasks, and multi-agent plans that share one browser safely.
-- **Operator tools:** `jiaoduan init` registers the MCP server with Claude Code, Claude Desktop, Cursor and Antigravity; `jiaoduan doctor` checks the setup; `jiaoduan login`, `gate` and `secret` cover the rest.
+- **Operator tools:** `jiaoduan init` registers the MCP server with Claude Code, Claude Desktop, Cursor, Antigravity, Gemini CLI, Codex CLI and VS Code; `jiaoduan doctor` checks the setup; `jiaoduan login`, `gate` and `secret` cover the rest.
 - **JiaoduanMenu:** a macOS menu bar app for approving gates, managing secrets, signing in to sites and running checks.
 - **Benchmark:** a published comparison against screenshot and snapshot agents on ten tasks (`bench/`).
 

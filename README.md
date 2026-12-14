@@ -65,6 +65,8 @@ jiaoduan init                # registers jiaoduan-mcp with the MCP clients it fi
 jiaoduan doctor              # checks Chrome, permissions, Keychain, approvals and the daemon
 ```
 
+`init` knows Claude Code, Claude Desktop, Cursor, Antigravity, Gemini CLI, Codex CLI and VS Code; name one with `--client` (for example `jiaoduan init --client codex`). Any other MCP client can launch the `jiaoduan-mcp` command over stdio.
+
 Restart your MCP client and ask it to open a page. The daemon starts on the first tool call and stops after 30 idle minutes.
 
 <details>
