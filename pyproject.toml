@@ -21,6 +21,9 @@ classifiers = [
 ]
 dependencies = [
     "mcp>=2.2",
+    # macOS: Accessibility for native apps, and the Touch ID sheet that approves commit gates
+    "pyobjc-framework-ApplicationServices>=10.0; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa>=10.0; sys_platform == 'darwin'",
 ]
 
 [project.urls]
@@ -30,6 +33,7 @@ Issues = "https://github.com/mooyee0929/jiaoduan/issues"
 Documentation = "https://github.com/mooyee0929/jiaoduan/blob/main/README.md"
 
 [project.optional-dependencies]
+# Kept so `jiaoduan[mac]` still installs; on macOS these now come with the base install.
 mac = [
     "pyobjc-framework-ApplicationServices>=10.0",
     "pyobjc-framework-Cocoa>=10.0",

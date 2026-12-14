@@ -200,7 +200,8 @@ def _check_mac() -> list[DiagnosticCheck]:
                 "macos-ax",
                 "warn",
                 "PyObjC not installed (web works; native macOS app driving disabled)",
-                "reinstall with `uv sync --extra mac` or `pip install 'jiaoduan[mac]'`",
+                "reinstall jiaoduan (`pipx reinstall jiaoduan` or `uv sync`); "
+                "PyObjC ships with it on macOS",
             )
         )
     else:

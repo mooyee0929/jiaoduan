@@ -110,7 +110,8 @@ def _touch_id() -> PresenceCheck:
     except ImportError:
         return Unavailable(
             "PyObjC is not installed",
-            "install the mac extra (`uv sync --extra mac` or `pip install 'jiaoduan[mac]'`)",
+            "reinstall jiaoduan on macOS (`pipx reinstall jiaoduan` or `uv sync`); "
+            "PyObjC ships with it there",
         )
     names: dict[str, Any] = {}
     objc.loadBundle("LocalAuthentication", names, bundle_path=_LA_FRAMEWORK)
