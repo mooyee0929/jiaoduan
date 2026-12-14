@@ -11,6 +11,8 @@ keywords = ["ai", "agent", "browser", "mcp", "cdp", "accessibility", "automation
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -20,6 +22,12 @@ classifiers = [
 dependencies = [
     "mcp>=2.2",
 ]
+
+[project.urls]
+Homepage = "https://github.com/mooyee0929/jiaoduan"
+Repository = "https://github.com/mooyee0929/jiaoduan"
+Issues = "https://github.com/mooyee0929/jiaoduan/issues"
+Documentation = "https://github.com/mooyee0929/jiaoduan/blob/main/README.md"
 
 [project.optional-dependencies]
 mac = [

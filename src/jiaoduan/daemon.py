@@ -30,6 +30,7 @@ from jiaoduan.engine import Engine, jsonable_expect
 from jiaoduan.errors import BACKEND_UNAVAILABLE, INVALID_ARGS, LayerError
 from jiaoduan.gate import POLICY_ENV, Gate, Policy
 from jiaoduan.model import Backend, Delivery
+from jiaoduan.presence import PresenceCheck, default_presence
 from jiaoduan.trace import Trace
 
 log = logging.getLogger(__name__)
@@ -71,10 +72,18 @@ def build_backends() -> dict[str, Backend]:
 
 
 class Daemon:
-    def __init__(self, engine: Engine, idle_seconds: float = _IDLE_SECONDS) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        idle_seconds: float = _IDLE_SECONDS,
+        presence: PresenceCheck | None = None,
+    ) -> None:
         self.engine = engine
+        self.presence = presence or default_presence()
+        self._approving = asyncio.Lock()
         self._idle_seconds = idle_seconds
         self._connections: dict[str, int] = defaultdict(int)
+        self._operators: dict[str, int] = defaultdict(int)
         self._last_active = time.monotonic()
         self._stop = asyncio.Event()
         self._ops = self._operations()
@@ -141,7 +150,7 @@ class Daemon:
             return await engine.release(agent, a.get("surface"), bool(a.get("close", False)))
 
         async def status(_: str, __: JsonObject) -> str:
-            agents = ", ".join(k for k, v in self._connections.items() if v) or "none"
+            agents = ", ".join(self._agent_names()) or "none"
             return f"jiaoduan {__version__} pid {os.getpid()} agents: {agents}"
 
         return {
@@ -196,7 +205,13 @@ class Daemon:
             return engine.gate_list()
 
         async def gate_approve(_: str, a: JsonObject) -> str:
-            return engine.gate_approve(str(a["id"]))
+            gate_id = str(a["id"])
+            async with self._approving:
+                request = engine.gate.pending_request(gate_id)
+                await self.presence.confirm(
+                    f"approve {request.what} ({request.agent} on {request.surface}, {gate_id})"
+                )
+                return engine.gate_approve(gate_id)
 
         async def gate_reject(_: str, a: JsonObject) -> str:
             return engine.gate_reject(str(a["id"]))
@@ -208,9 +223,21 @@ class Daemon:
         async def reports(_: str, __: JsonObject) -> str:
             return engine.reports_json()
 
+        async def operator_snapshot(_: str, __: JsonObject) -> str:
+            snapshot = await engine.operator_snapshot()
+            payload = {
+                "version": __version__,
+                "pid": os.getpid(),
+                "policy": engine.gate.policy.value,
+                "approval_check": self.presence.name,
+                "agents": self._agent_names(),
+                **snapshot,
+            }
+            return json.dumps(payload, ensure_ascii=False)
+
         return {
             "gate_list": gate_list, "gate_approve": gate_approve, "gate_reject": gate_reject,
-            "shutdown": shutdown, "reports": reports,
+            "shutdown": shutdown, "reports": reports, "operator_snapshot": operator_snapshot,
         }
 
     async def handle(self, agent: str, operator: bool, request: JsonObject) -> JsonObject:
@@ -242,13 +269,17 @@ class Daemon:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         agent: str | None = None
+        operator = False
         try:
             hello = json.loads(await reader.readline())
             agent = str(hello["agent"])
             operator = hello.get("role") == "operator"
-            self._connections[agent] += 1
+            # Operator connections (the CLI, a menu bar app polling) neither count as agents
+            # nor keep an idle daemon, and the browser behind it, alive.
+            (self._operators if operator else self._connections)[agent] += 1
             while line := await reader.readline():
-                self._last_active = time.monotonic()
+                if not operator:
+                    self._last_active = time.monotonic()
                 response = await self.handle(agent, operator, json.loads(line))
                 writer.write(json.dumps(response, ensure_ascii=False).encode("utf-8") + b"\n")
                 await writer.drain()
@@ -258,11 +289,15 @@ class Daemon:
             log.info("client went away: %s", exc)
         finally:
             if agent is not None:
-                self._connections[agent] -= 1
-                if self._connections[agent] == 0:
+                (self._operators if operator else self._connections)[agent] -= 1
+                if self._connections[agent] == 0 and self._operators[agent] == 0:
                     self.engine.disconnect(agent)
-            self._last_active = time.monotonic()
+                if not operator:
+                    self._last_active = time.monotonic()
             writer.close()
+
+    def _agent_names(self) -> list[str]:
+        return sorted(name for name, count in self._connections.items() if count)
 
     async def _watch_idle(self) -> None:
         while not self._stop.is_set():

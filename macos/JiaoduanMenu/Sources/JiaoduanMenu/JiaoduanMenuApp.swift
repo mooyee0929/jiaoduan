@@ -1,0 +1,50 @@
+import AppKit
+import SwiftUI
+
+@main
+struct JiaoduanMenuApp: App {
+    @StateObject private var state = AppState()
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Scene {
+        MenuBarExtra {
+            MenuPopoverView(state: state)
+                .task {
+                    state.onNewPendingGate = {
+                        openWindow(id: "gate-approval")
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                    state.startPolling()
+                }
+        } label: {
+            let pendingCount = state.snapshot?.gates.count ?? 0
+            HStack(spacing: 4) {
+                Image(systemName: pendingCount > 0 ? "exclamationmark.shield.fill" : "shield.lefthalf.filled")
+                if pendingCount > 0 {
+                    Text("\(pendingCount)")
+                }
+            }
+        }
+        .menuBarExtraStyle(.window)
+
+        Window("Commit Gate Approval", id: "gate-approval") {
+            GateApprovalWindow(state: state)
+        }
+        .windowResizability(.contentSize)
+
+        Window("Sign In to Website", id: "login-window") {
+            LoginWindow(state: state)
+        }
+        .windowResizability(.contentSize)
+
+        Window("Secrets Vault", id: "secrets-window") {
+            SecretsWindow(state: state)
+        }
+        .windowResizability(.contentSize)
+
+        Window("Environment Check", id: "doctor-window") {
+            DoctorWindow(state: state)
+        }
+        .windowResizability(.contentSize)
+    }
+}

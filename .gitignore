@@ -9,3 +9,5 @@ bench/results/
 spikes/out/
 .chrome-profile/
 .claude/
+macos/JiaoduanMenu/.build/
+macos/build/

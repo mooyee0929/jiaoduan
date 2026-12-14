@@ -37,7 +37,7 @@ o.append(f'<rect x="0" y="{B}" width="{W}" height="{H - B}" fill="{OPERATOR_BG}"
 o.append(f'<rect x="0" y="{B}" width="{W}" height="{H - B}" fill="url(#hatch)" opacity="0.55"/>')
 o.append(line(0, B, W, B, marker=None, color=RED, width=1.3, dash="7 4"))
 o.append(t(W - 12, B - 7, "model plane: everything the agent can reach through MCP tools", 11.5, anchor="end", italic=True, fill=RED))
-o.append(t(W - 12, B + 16, "operator plane: needs a controlling TTY, never exposed as a tool", 11.5, anchor="end", italic=True, fill=RED))
+o.append(t(W - 12, B + 16, "operator plane: needs Touch ID or the login password, never a tool", 11.5, anchor="end", italic=True, fill=RED))
 
 # ---- clients
 def client(y: float, ic: str, title: str, sub: str, stacked: bool = False, color: str = PURPLE, bg: str = PURPLE_BG) -> None:

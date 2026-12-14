@@ -905,6 +905,44 @@ class Engine:
     def gate_reject(self, gate_id: str) -> str:
         return f"rejected {self.gate.reject(gate_id).id}"
 
+    async def operator_snapshot(self) -> dict[str, Any]:
+        """Structured read-only view of surfaces, gates, and secret names for operator UIs."""
+        surfaces: list[dict[str, Any]] = []
+        for key in tuple(self._started):
+            backend = self._backends[key]
+            for surface in await backend.surfaces():
+                surfaces.append(
+                    {
+                        "id": str(surface.id),
+                        "kind": key,
+                        "title": surface.title,
+                        "location": surface.location,
+                        "owner": self.claims.owner(surface.id),
+                    }
+                )
+        gates = [
+            {
+                "id": r.id,
+                "agent": r.agent,
+                "surface": str(r.surface),
+                "ref": str(r.ref) if r.ref is not None else None,
+                "action": r.action,
+                "what": r.what,
+                "created": r.created,
+            }
+            for r in self.gate.pending()
+        ]
+        secrets: list[dict[str, Any]] = []
+        try:
+            store = self._secret_store or default_store()
+            secrets = [
+                {"name": name, "kind": kind, "origins": list(origins)}
+                for name, kind, origins in store.listing()
+            ]
+        except LayerError:
+            pass
+        return {"surfaces": surfaces, "gates": gates, "secrets": secrets}
+
 
 def _failed_requests(settle: Settle) -> list[str]:
     """Said in words: a page often shows "Saved" before the request behind it has failed."""

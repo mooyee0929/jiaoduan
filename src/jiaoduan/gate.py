@@ -1,7 +1,8 @@
 """The commit gate: irreversible actions wait for a person.
 
-Approval travels outside the model's tool calls, through ``jiaoduan gate approve``. If an agent
-could approve its own request, text on a page could talk it into doing so.
+Approval travels outside the model's tool calls, through ``jiaoduan gate approve`` or the menu
+bar app, and the daemon asks the person to authenticate before it counts (see presence.py).
+If an agent could approve its own request, text on a page could talk it into doing so.
 
 This is defence in depth, not a guarantee: a custom button that calls an API directly and has
 an innocent name will not be recognised.
@@ -106,6 +107,12 @@ class Gate:
 
     def pending(self) -> list[GateRequest]:
         return [r for r in self._requests.values() if r.status is GateStatus.PENDING]
+
+    def pending_request(self, gate_id: str) -> GateRequest:
+        request = self._requests.get(gate_id)
+        if request is None or request.status is not GateStatus.PENDING:
+            raise LayerError(NOT_FOUND, f"no pending gate named {gate_id}")
+        return request
 
     def approve(self, gate_id: str) -> GateRequest:
         return self._decide(gate_id, GateStatus.APPROVED)

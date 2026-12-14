@@ -19,6 +19,7 @@ from jiaoduan.engine import Engine
 from jiaoduan.errors import LayerError
 from jiaoduan.gate import Gate
 from jiaoduan.model import Surface, SurfaceId
+from jiaoduan.presence import PresenceCheck
 from tests.fakes import FakeBackend, button, form, textbox
 
 
@@ -45,14 +46,45 @@ class Windows(FakeBackend):
                      button(number * 100 + 2, "Next"))]
 
 
+class SubmitWindows(Windows):
+    """Pages whose only button commits, so pressing it files a gate."""
+
+    async def read_tree(self, surface: SurfaceId) -> list:  # type: ignore[type-arg]
+        number = int(surface.split(":")[1])
+        return [form(number * 100, f"Form {number}", button(number * 100 + 2, "Submit"))]
+
+
+class Person:
+    """Stands in for the authentication sheet: remembers what it was asked, answers as told."""
+
+    name = "fake"
+
+    def __init__(self, approves: bool) -> None:
+        self.approves = approves
+        self.asked: list[str] = []
+
+    async def confirm(self, reason: str) -> None:
+        self.asked.append(reason)
+        if not self.approves:
+            raise LayerError("COMMIT_DENIED", "not approved: cancelled")
+
+
 @asynccontextmanager
-async def daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Windows]:
+async def daemon(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: Windows | None = None,
+    presence: PresenceCheck | None = None,
+    idle_seconds: float = 60,
+) -> AsyncIterator[Windows]:
     home = Path("/tmp") / f"al-{os.getpid()}-{tmp_path.name[-6:]}"
     home.mkdir(mode=0o700, exist_ok=True)
     monkeypatch.setenv("JIAODUAN_HOME", str(home))
-    backend = Windows()
+    backend = backend or Windows()
     engine = Engine({"fake": backend}, gate=Gate(), adapters=AdapterRegistry(()))
-    server = Daemon(engine, idle_seconds=60)
+    server = Daemon(
+        engine, idle_seconds=idle_seconds, presence=presence or Person(approves=False)
+    )
     socket = home / "d.sock"
     task = asyncio.create_task(server.run(socket))
     for _ in range(100):
@@ -112,11 +144,125 @@ def test_an_agent_connection_cannot_use_operator_operations(
 ) -> None:
     async def scenario() -> None:
         async with daemon(tmp_path, monkeypatch), Client("w1", spawn=False) as client:
-            with pytest.raises(LayerError) as caught:
-                await client.call("gate_approve", id="g1")
-            assert "unknown operation" in caught.value.message
+            for op in ("gate_approve", "operator_snapshot"):
+                with pytest.raises(LayerError) as caught:
+                    await client.call(op, id="g1")
+                assert "unknown operation" in caught.value.message
 
     asyncio.run(scenario())
+
+
+def test_operator_snapshot_reports_surfaces_without_leaking_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    async def scenario() -> dict[str, object]:
+        async with daemon(tmp_path, monkeypatch), Client("w1", spawn=False) as agent:
+            await agent.call("open", target="fake://demo", kind="fake")
+            async with Client("menu", role="operator", spawn=False) as op:
+                return json.loads(await op.call("operator_snapshot"))  # type: ignore[no-any-return]
+
+    snap = asyncio.run(scenario())
+    assert snap["policy"] == "ask"
+    assert snap["agents"] == ["w1"]
+    surfaces = snap["surfaces"]
+    assert isinstance(surfaces, list) and len(surfaces) == 1
+    assert surfaces[0]["owner"] == "w1"
+
+
+def test_a_polling_operator_does_not_keep_an_idle_daemon_alive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario() -> bool:
+        async with daemon(tmp_path, monkeypatch, idle_seconds=0.3):
+            for _ in range(60):
+                try:
+                    async with Client("menu", role="operator", spawn=False) as menu:
+                        await menu.call("gate_list")
+                except LayerError:
+                    return True
+                await asyncio.sleep(0.05)
+            return False
+
+    assert asyncio.run(scenario()), "the daemon stayed up while only an operator polled"
+
+
+def _ref(listing: str, name: str) -> str:
+    line = next(line for line in listing.splitlines() if f'"{name}"' in line)
+    return "e" + line.split("[e")[1].split("]")[0]
+
+
+async def _press_submit(agent: Client) -> tuple[str, str]:
+    """Open a page, press its Submit button, and return the ref and the gate it filed."""
+    await agent.call("open", target="fake://form", kind="fake")
+    ref = _ref(await agent.call("observe"), "Submit")
+    with pytest.raises(LayerError) as gated:
+        await agent.call("act", ref=ref, action="press")
+    assert gated.value.code == "COMMIT_GATED"
+    return ref, gated.value.message.split("gate=")[1].split(" ")[0]
+
+
+def test_an_agent_that_claims_the_operator_role_still_needs_the_person(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = Person(approves=False)
+    backend = SubmitWindows()
+
+    async def scenario() -> None:
+        async with daemon(tmp_path, monkeypatch, backend, person), Client(
+            "w1", spawn=False
+        ) as agent:
+            ref, gate_id = await _press_submit(agent)
+            async with Client("w1", role="operator", spawn=False) as impostor:
+                with pytest.raises(LayerError) as refused:
+                    await impostor.call("gate_approve", id=gate_id)
+                assert refused.value.code == "COMMIT_DENIED"
+                assert gate_id in await impostor.call("gate_list")
+            with pytest.raises(LayerError) as still:
+                await agent.call("act", ref=ref, action="press", gate=gate_id)
+            assert still.value.code == "COMMIT_GATED"
+
+    asyncio.run(scenario())
+    assert len(person.asked) == 1 and "Submit" in person.asked[0]
+    assert backend.performed == []
+
+
+def test_the_person_approving_lets_the_agent_commit_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = Person(approves=True)
+    backend = SubmitWindows()
+
+    async def scenario() -> str:
+        async with daemon(tmp_path, monkeypatch, backend, person), Client(
+            "w1", spawn=False
+        ) as agent:
+            ref, gate_id = await _press_submit(agent)
+            async with Client("menu", role="operator", spawn=False) as operator:
+                assert await operator.call("gate_approve", id=gate_id) == f"approved {gate_id}"
+            return await agent.call("act", ref=ref, action="press", gate=gate_id)
+
+    assert "press button" in asyncio.run(scenario())
+    assert person.asked and "g1" in person.asked[0]
+    assert len(backend.performed) == 1
+
+
+def test_approving_an_unknown_gate_never_asks_the_person(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = Person(approves=True)
+
+    async def scenario() -> None:
+        async with daemon(tmp_path, monkeypatch, presence=person), Client(
+            "menu", role="operator", spawn=False
+        ) as operator:
+            with pytest.raises(LayerError) as missing:
+                await operator.call("gate_approve", id="g9")
+            assert missing.value.code == "NOT_FOUND"
+
+    asyncio.run(scenario())
+    assert person.asked == []
 
 
 class Terminal(io.TextIOBase):

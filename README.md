@@ -33,7 +33,7 @@
 - **Zero screenshots, scoped diffs** — Instead of 1,400+ token screenshots every turn, `jiaoduan` reads the accessibility tree into compact `[eN]` refs and returns **only what changed** after each click.
 - **Solves real-world form traps** — Handles React controlled inputs, hidden file choosers, late-loading comboboxes, 200-item virtual lists, `date`/`range`/`richtext`, and delayed autofill overwrites.
 - **Evidence levels, not hallucinations** — Every action reports verification strength (`none` → `tree` → `driver` → `network`) and catches fake `"Saved"` toasts when the API returned `500`.
-- **Human-safe by default** — Irreversible submits pause for `jiaoduan gate approve` in your terminal. Passwords & 2FA live in Keychain (`{{secret:...}}` / `{{totp:...}}`) and are masked everywhere.
+- **Human-safe by default** — Irreversible submits pause until you approve them with Touch ID or your login password, which jiaoduand asks for itself. Passwords & 2FA live in Keychain (`{{secret:...}}` / `{{totp:...}}`) and are masked everywhere.
 
 > **What does 角端 (jiaoduan) mean?** A mythical beast said to understand every language, perceive events far away, and report back truthfully.
 
@@ -43,15 +43,15 @@
 
 <img src="docs/assets/how-it-works.svg" alt="Architecture: MCP clients reach the jiaoduand daemon over stdio and a unix socket; the daemon drives a direct HTTP reader, Chrome over a CDP pipe, and macOS apps; the commit gate and secrets straddle a trust boundary with the operator's terminal below it" width="100%">
 
-<sub><b>Figure 2.</b> Process layout and the path of one submit. (1) An MCP client or plan worker calls a tool over stdio; <code>jiaoduan-mcp</code> forwards it to the daemon over a unix socket. (2) The engine resolves the <code>[eN]</code> ref and checks who holds the surface. (3) A submit-like action stops at the commit gate. (4) The operator approves it from their own terminal. (5) The click goes to Chrome over the CDP pipe, and the API response becomes the action's evidence. The dashed red line is the trust boundary; hatched halves of a module can only be driven from below it.</sub>
+<sub><b>Figure 2.</b> Process layout and the path of one submit. (1) An MCP client or plan worker calls a tool over stdio; <code>jiaoduan-mcp</code> forwards it to the daemon over a unix socket. (2) The engine resolves the <code>[eN]</code> ref and checks who holds the surface. (3) A submit-like action stops at the commit gate. (4) The operator approves it from their terminal or the menu bar app, and the daemon asks for Touch ID or the login password. (5) The click goes to Chrome over the CDP pipe, and the API response becomes the action's evidence. The dashed red line is the trust boundary; hatched halves of a module can only be driven from below it.</sub>
 
 - **Fast Read Path (`fetch`, `read`)** — Static docs, RSS/Atom feeds, and HTML tables skip the browser completely (`Markdown`, `CSV`, `JSONL`, or `PDF`), falling back to Chrome only when JS rendering is required.
 - **Action & Verification Engine (`form`, `fill`, `act`)** — Keeps semantic `[eN]` refs working across React re-renders, runs framework-aware drivers, verifies the actual DOM + network response, and surfaces JS/console/500 error bodies immediately.
-- **Human Safety Boundary** — Irreversible steps block at the TTY Commit Gate outside the model's control; credentials are injected origin-locked from Keychain and redacted before the model sees any output.
+- **Human Safety Boundary** — Irreversible steps block at the Commit Gate until a person passes the macOS authentication sheet, which no process can answer for them; credentials are injected origin-locked from Keychain and redacted before the model sees any output.
 
-<img src="docs/assets/commit-gate.svg" alt="Commit gate protocol: act on a submit button returns COMMIT_GATED g3, the operator runs jiaoduan gate approve g3 in their terminal, and the repeated act with gate=g3 clicks and reports evidence network" width="100%">
+<img src="docs/assets/commit-gate.svg" alt="Commit gate protocol: act on a submit button returns COMMIT_GATED g3, the operator runs jiaoduan gate approve g3 and passes Touch ID, and the repeated act with gate=g3 clicks and reports evidence network" width="100%">
 
-<sub><b>Figure 3.</b> The commit-gate protocol. The first <code>act</code> on a submit button returns <code>COMMIT_GATED</code> and nothing reaches the site. Approval only comes from a terminal with a controlling TTY, and the token it produces works once, for the same agent, surface and ref. With <code>JIAODUAN_NET_GATE=1</code> the gate also covers requests a page sends without a button press.</sub>
+<sub><b>Figure 3.</b> The commit-gate protocol. The first <code>act</code> on a submit button returns <code>COMMIT_GATED</code> and nothing reaches the site. Approval needs the person at the macOS authentication sheet, which the daemon shows whichever client asked, and the token it produces works once, for the same agent, surface and ref. With <code>JIAODUAN_NET_GATE=1</code> the gate also covers requests a page sends without a button press.</sub>
 
 ---
 
@@ -59,7 +59,11 @@
 
 ```bash
 uv sync --extra mac          # drop --extra mac on Linux; add --extra pdf for PDF reading
-claude mcp add jiaoduan -- uv --directory "$PWD" run jiaoduan-mcp
+uv run jiaoduan init         # registers jiaoduan-mcp with Claude / Cursor / Antigravity
+uv run jiaoduan doctor       # checks Chrome, Accessibility permissions, Keychain, and daemon
+
+# Optional (macOS): build & launch the native SwiftUI menu bar companion app (Touch ID gate approval)
+./macos/scripts/build_app.sh
 ```
 
 <details open>
@@ -242,7 +246,7 @@ Run with `jiaoduan run plan.toml`. Workers share one browser with per-surface cl
 > **What this does and does not guarantee:**
 
 - **Reading a value back ≠ server persistence.** That is why actions report an `evidence` level rather than a blind `"verified"` flag.
-- **Commit gates are defense in depth.** Label/submit heuristics plus optional CDP `Fetch` interception (`JIAODUAN_NET_GATE=1`) catch most mutations, while approvals stay outside the model (`jiaoduan gate approve` requires a controlling TTY).
+- **Commit gates are defense in depth.** Label/submit heuristics plus optional CDP `Fetch` interception (`JIAODUAN_NET_GATE=1`) catch most mutations, while approvals need Touch ID or the login password, asked by the daemon itself. Linux has no such sheet yet: there `JIAODUAN_APPROVE=none` must be set, and then any process running as you, an agent with a shell included, can approve.
 - **Requires an accessibility tree or extractable DOM.** Canvas-drawn games and scanned images return `NO_ACCESSIBLE_TREE` rather than faking success.
 - **No CAPTCHA solving or bot-evasion.** Challenge pages surface cleanly in `observe` for a human to handle via `jiaoduan login`.
 - **Platforms:** Web on macOS & Linux (`--remote-debugging-pipe`); native apps on macOS.
