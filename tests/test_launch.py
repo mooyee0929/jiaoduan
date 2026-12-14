@@ -24,11 +24,12 @@ def children() -> Iterator[list[int]]:
         os.waitpid(pid, 0)
 
 
-def test_the_child_gets_its_own_session(children: list[int]) -> None:
+def test_the_child_leads_its_own_process_group(children: list[int]) -> None:
+    """A new session where the platform offers one, else a new group in this session."""
     pid = spawn_detached(_SLEEP[0], _SLEEP, [])
     children.append(pid)
-    assert os.getsid(pid) == pid
-    assert os.getsid(pid) != os.getsid(0)
+    assert os.getpgid(pid) == pid
+    assert os.getsid(pid) in (pid, os.getsid(0))
 
 
 def test_without_setsid_the_child_still_gets_its_own_process_group(
