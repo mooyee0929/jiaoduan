@@ -213,6 +213,8 @@ CARET_END_JS = """function () {
 }"""
 
 SCROLL_JS = """function (dx, dy) {
+  // A replaced element has no ancestors left, and the walk below would scroll the page.
+  if (!this.isConnected) return {gone: true};
   let el = this.nodeType === 1 ? this : this.parentElement;
   const tall = (e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1;
   while (el && el !== document.documentElement && !tall(el)) el = el.parentElement;
@@ -1195,6 +1197,11 @@ class WebBackend:
             session, web.backend_id, SCROLL_JS, [{"value": dx}, {"value": dy}]
         )
         info = res.get("result", {}).get("value")
+        if isinstance(info, dict) and info.get("gone"):
+            raise LayerError(
+                STALE_REF, "the element left the page before it could be scrolled",
+                hint="call observe and use a ref from it",
+            )
         if isinstance(info, dict):
             pct = info.get("pct", 0)
             edge = " | at bottom" if info.get("atBottom") else ""
