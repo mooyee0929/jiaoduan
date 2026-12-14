@@ -6,6 +6,12 @@ struct JiaoduanMenuApp: App {
     @StateObject private var state = AppState()
     @Environment(\.openWindow) private var openWindow
 
+    init() {
+        #if DEBUG
+        Snapshots.runIfAsked()
+        #endif
+    }
+
     var body: some Scene {
         MenuBarExtra {
             MenuPopoverView(state: state)

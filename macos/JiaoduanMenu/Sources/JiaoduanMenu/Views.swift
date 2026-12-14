@@ -11,38 +11,42 @@ struct MenuPopoverView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             headerSection
             if let err = state.lastError {
-                Text(err)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                ErrorBanner(message: err)
             }
             gatesSection
             surfacesSection
-            Divider()
             actionsFooter
         }
-        .padding(14)
+        .padding(12)
         .frame(width: 360)
     }
 
     private var headerSection: some View {
-        HStack(spacing: 10) {
-            Image(systemName: state.daemonOnline ? "shield.lefthalf.filled" : "shield.slash")
-                .font(.title3)
-                .foregroundStyle(state.daemonOnline ? Color.green : Color.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("jiaoduan · 角端")
-                    .font(.headline)
-                Text(state.statusNote)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        HStack(spacing: 11) {
+            BrandSeal(size: 38)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("角端")
+                        .font(.system(size: 16, weight: .bold, design: .serif))
+                    Text("jiaoduan")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.cream.opacity(0.7))
+                }
+                .foregroundStyle(Theme.cream)
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(state.daemonOnline ? Theme.goldBright : Theme.cream.opacity(0.35))
+                        .frame(width: 6, height: 6)
+                    Text(state.statusNote)
+                        .font(.caption2)
+                        .foregroundStyle(Theme.cream.opacity(0.85))
+                        .lineLimit(1)
+                }
             }
-            Spacer()
+            Spacer(minLength: 6)
             Button(state.daemonOnline ? "Stop" : "Start") {
                 if state.daemonOnline && agentsAtWork {
                     confirmingStop = true
@@ -56,8 +60,7 @@ struct MenuPopoverView: View {
                     }
                 }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(QuietButtonStyle(tint: Theme.goldBright, compact: true))
             .disabled(state.isBusy)
             .confirmationDialog(
                 "Stop jiaoduand while agents are working?",
@@ -70,6 +73,18 @@ struct MenuPopoverView: View {
                 Text("Open tabs close and connected agents lose their surfaces.")
             }
         }
+        .padding(12)
+        .background(
+            LinearGradient(
+                colors: [Theme.headerTop, Theme.headerBottom],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Theme.goldBright.opacity(0.35), lineWidth: 1)
+        )
     }
 
     @ViewBuilder
@@ -78,9 +93,7 @@ struct MenuPopoverView: View {
         if !gates.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label("Pending Commit Gates (\(gates.count))", systemImage: "exclamationmark.triangle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.orange)
+                    SectionTitle(text: "Waiting for you", count: gates.count, tint: Theme.gold)
                     Spacer()
                     Button("Review") {
                         state.activeGateForDialog = gates.first
@@ -88,54 +101,56 @@ struct MenuPopoverView: View {
                         NSApp.activate(ignoringOtherApps: true)
                     }
                     .buttonStyle(.link)
-                    .controlSize(.small)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.gold)
                 }
 
                 if let err = state.gateError {
-                    Text(err).font(.caption).foregroundStyle(.red)
+                    ErrorBanner(message: err)
                 }
 
                 ForEach(gates) { gate in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(gate.id)
-                                .font(.caption.monospaced().bold())
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.orange.opacity(0.18), in: Capsule())
-                            Text("\(gate.agent) · \(gate.surface)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Text(gate.what)
-                            .font(.callout.weight(.medium))
-                            .lineLimit(2)
-                        HStack(spacing: 8) {
-                            Button {
-                                Task { await state.approveWithTouchID(gate) }
-                            } label: {
-                                Label("Approve (Touch ID)", systemImage: "touchid")
+                    HStack(spacing: 0) {
+                        Rectangle()
+                            .fill(Theme.gold)
+                            .frame(width: 3)
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "hand.raised.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.gold)
+                                Text(gate.id)
+                                    .font(.caption.monospaced().bold())
+                                    .foregroundStyle(Theme.gold)
+                                Text("\(gate.agent) · \(gate.surface)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.green)
-                            .controlSize(.small)
-                            .disabled(state.isBusy)
+                            Text(gate.what)
+                                .font(.callout.weight(.semibold))
+                                .lineLimit(2)
+                            HStack(spacing: 8) {
+                                Button {
+                                    Task { await state.approveWithTouchID(gate) }
+                                } label: {
+                                    Label("Approve", systemImage: "touchid")
+                                }
+                                .buttonStyle(PrimaryButtonStyle(compact: true))
+                                .disabled(state.isBusy)
 
-                            Button("Reject", role: .destructive) {
-                                Task { await state.rejectGate(gate) }
+                                Button("Reject") {
+                                    Task { await state.rejectGate(gate) }
+                                }
+                                .buttonStyle(QuietButtonStyle(tint: Theme.danger, compact: true))
+                                .disabled(state.isBusy)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(state.isBusy)
                         }
+                        .padding(10)
+                        Spacer(minLength: 0)
                     }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color.orange.opacity(0.35), lineWidth: 1)
-                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .card(fill: Theme.goldSoft, line: Theme.goldLine)
                 }
             }
         }
@@ -143,73 +158,100 @@ struct MenuPopoverView: View {
 
     private var surfacesSection: some View {
         let surfaces = state.snapshot?.surfaces ?? []
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("Active Tabs & Apps (\(surfaces.count))")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+        return VStack(alignment: .leading, spacing: 7) {
+            SectionTitle(text: "Tabs & apps", count: surfaces.count)
 
             if surfaces.isEmpty {
-                Text(state.daemonOnline ? "No browser tabs or apps claimed yet." : "Start the daemon or invoke an MCP tool to open surfaces.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .padding(.vertical, 4)
+                HStack(spacing: 8) {
+                    Image(systemName: state.daemonOnline ? "leaf" : "moon.zzz")
+                        .foregroundStyle(Theme.jade.opacity(0.7))
+                    Text(state.daemonOnline
+                         ? "No tabs or apps in use yet."
+                         : "Resting. It wakes on the first tool call, or press Start.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card(fill: Theme.jadeSoft.opacity(0.5), line: Theme.jadeLine.opacity(0.6))
             } else {
-                ForEach(surfaces) { surface in
-                    HStack(spacing: 8) {
-                        Image(systemName: surface.kind == "mac" ? "macwindow" : "globe")
-                            .foregroundStyle(surface.kind == "mac" ? .purple : .blue)
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 4) {
+                VStack(spacing: 0) {
+                    ForEach(Array(surfaces.enumerated()), id: \.element.id) { index, surface in
+                        if index > 0 { Divider().padding(.leading, 38) }
+                        HStack(spacing: 10) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Theme.jadeSoft)
+                                Image(systemName: surface.kind == "mac" ? "macwindow" : "globe")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Theme.jade)
+                            }
+                            .frame(width: 22, height: 22)
+                            VStack(alignment: .leading, spacing: 1) {
                                 Text(surface.title.isEmpty ? surface.id : surface.title)
                                     .font(.caption.weight(.medium))
                                     .lineLimit(1)
-                                if let owner = surface.owner {
-                                    Text(owner)
-                                        .font(.caption2.monospaced())
-                                        .padding(.horizontal, 4)
-                                        .background(Color.blue.opacity(0.12), in: Capsule())
-                                }
+                                Text(surface.location)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
                             }
-                            Text(surface.location)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            if let owner = surface.owner {
+                                Text(owner)
+                                    .font(.caption2.monospaced().weight(.medium))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .foregroundStyle(Theme.jade)
+                                    .background(Theme.jadeSoft, in: Capsule())
+                            }
                         }
-                        Spacer()
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
                     }
-                    .padding(.vertical, 2)
                 }
+                .card()
             }
         }
     }
 
     private var actionsFooter: some View {
-        HStack(spacing: 8) {
-            Button("Sign In…") {
-                openWindow(id: "login-window")
-                NSApp.activate(ignoringOtherApps: true)
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Button {
+                    openWindow(id: "login-window")
+                    NSApp.activate(ignoringOtherApps: true)
+                } label: {
+                    Tile(symbol: "person.badge.key", title: "Sign In")
+                }
+                Button {
+                    openWindow(id: "secrets-window")
+                    NSApp.activate(ignoringOtherApps: true)
+                } label: {
+                    Tile(symbol: "key.horizontal", title: "Secrets")
+                }
+                Button {
+                    Task { await state.loadDoctor() }
+                    openWindow(id: "doctor-window")
+                    NSApp.activate(ignoringOtherApps: true)
+                } label: {
+                    Tile(symbol: "stethoscope", title: "Check")
+                }
             }
-            .controlSize(.small)
+            .buttonStyle(TileButtonStyle())
 
-            Button("Secrets") {
-                openWindow(id: "secrets-window")
-                NSApp.activate(ignoringOtherApps: true)
+            HStack {
+                Text(state.snapshot.map { "v\($0.version)" } ?? "")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                Button("Quit JiaoduanMenu") {
+                    NSApplication.shared.terminate(nil)
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
-            .controlSize(.small)
-
-            Button("Doctor") {
-                Task { await state.loadDoctor() }
-                openWindow(id: "doctor-window")
-                NSApp.activate(ignoringOtherApps: true)
-            }
-            .controlSize(.small)
-
-            Spacer()
-
-            Button("Quit") {
-                NSApplication.shared.terminate(nil)
-            }
-            .controlSize(.small)
         }
     }
 }
@@ -222,75 +264,77 @@ struct GateApprovalWindow: View {
         VStack(alignment: .leading, spacing: 14) {
             let pending = state.snapshot?.gates ?? []
             if let gate = state.activeGateForDialog ?? pending.first {
-                HStack(spacing: 10) {
-                    Image(systemName: "hand.raised.fill")
-                        .font(.title2)
-                        .foregroundStyle(.orange)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Commit Gate Approval Required")
-                            .font(.headline)
-                        Text("An AI agent paused before an irreversible action.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                WindowHeader(
+                    symbol: "hand.raised.fill",
+                    title: "An agent is waiting for you",
+                    subtitle: "It paused before an action that cannot be undone.",
+                    accent: Theme.gold
+                )
 
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
-                    GridRow {
-                        Text("Gate ID").foregroundStyle(.secondary)
-                        Text(gate.id).font(.body.monospaced().bold())
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(gate.what)
+                        .font(.title3.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
+                        GridRow {
+                            Text("Agent").foregroundStyle(.secondary)
+                            Text(gate.agent).font(.callout.monospaced())
+                        }
+                        GridRow {
+                            Text("Where").foregroundStyle(.secondary)
+                            Text(gate.surface).font(.callout.monospaced())
+                        }
+                        GridRow {
+                            Text("Gate").foregroundStyle(.secondary)
+                            Text(gate.id).font(.callout.monospaced().bold()).foregroundStyle(Theme.gold)
+                        }
                     }
-                    GridRow {
-                        Text("Agent").foregroundStyle(.secondary)
-                        Text(gate.agent).font(.body.monospaced())
-                    }
-                    GridRow {
-                        Text("Surface").foregroundStyle(.secondary)
-                        Text(gate.surface).font(.body.monospaced())
-                    }
-                    GridRow {
-                        Text("Target").foregroundStyle(.secondary)
-                        Text(gate.what).font(.body.weight(.semibold))
-                    }
+                    .font(.callout)
                 }
-                .padding(10)
+                .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                .card(fill: Theme.goldSoft, line: Theme.goldLine)
 
                 if let err = state.gateError {
-                    Text(err).font(.caption).foregroundStyle(.red)
+                    ErrorBanner(message: err)
                 }
 
-                HStack {
-                    Button("Reject", role: .destructive) {
+                HStack(spacing: 10) {
+                    Button("Reject") {
                         Task { await state.rejectGate(gate) }
                     }
+                    .buttonStyle(QuietButtonStyle(tint: Theme.danger))
                     .disabled(state.isBusy)
 
                     Spacer()
 
+                    Text("Touch ID or your password")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     Button {
                         Task { await state.approveWithTouchID(gate) }
                     } label: {
-                        Label("Approve with Touch ID", systemImage: "touchid")
+                        Label("Approve", systemImage: "touchid")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.green)
+                    .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .disabled(state.isBusy)
                 }
             } else {
-                Text("No pending commit gates.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                WindowHeader(
+                    symbol: "checkmark.seal.fill",
+                    title: "Nothing is waiting",
+                    subtitle: "Agents will appear here when they need your approval."
+                )
                 HStack {
                     Spacer()
                     Button("Close") { dismiss() }
+                        .buttonStyle(QuietButtonStyle())
                 }
             }
         }
-        .padding(18)
-        .frame(width: 420)
+        .padding(20)
+        .frame(width: 440)
     }
 }
 
@@ -300,27 +344,29 @@ struct LoginWindow: View {
     @State private var url = "https://"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Sign In to Dedicated Chrome Profile")
-                .font(.headline)
-            Text("Opens a visible Chrome window sharing the agent profile so you can log in manually (including 2FA or CAPTCHA) and close the window when done.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            WindowHeader(
+                symbol: "person.badge.key.fill",
+                title: "Sign in to a website",
+                subtitle: "Log in yourself, 2FA and CAPTCHA included, in the Chrome profile agents use. Close the window when you are done."
+            )
             TextField("https://example.com/login", text: $url)
                 .textFieldStyle(.roundedBorder)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
-                Button("Open Browser Window") {
+                    .buttonStyle(QuietButtonStyle())
+                Button("Open Chrome") {
                     let target = url
                     dismiss()
                     Task { await state.openLogin(url: target) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(18)
-        .frame(width: 420)
+        .padding(20)
+        .frame(width: 440)
     }
 }
 
@@ -334,39 +380,70 @@ struct SecretsWindow: View {
     private let minimumLength = 4
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Origin-Bound Secrets Vault ({{secret:NAME}})")
-                .font(.headline)
-            Text("Passwords & TOTP seeds stay in macOS Keychain, resolve only on matching origins, and are masked from AI output.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            WindowHeader(
+                symbol: "key.horizontal.fill",
+                title: "Secrets",
+                subtitle: "Kept in your Keychain, filled in only on their own site, never shown to the agent. Agents write {{secret:NAME}}.",
+                accent: Theme.gold
+            )
 
             let secrets = state.secrets
             if secrets.isEmpty {
-                Text("No secrets stored yet.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                HStack(spacing: 8) {
+                    Image(systemName: "lock.shield")
+                        .foregroundStyle(Theme.jade.opacity(0.7))
+                    Text("No secrets yet. Add a password or a 2FA seed below.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card(fill: Theme.jadeSoft.opacity(0.5), line: Theme.jadeLine.opacity(0.6))
             } else {
-                List(secrets) { item in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(item.name).font(.body.monospaced().bold())
-                            Text("\(item.kind) · \(item.origins.joined(separator: ", "))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(secrets.enumerated()), id: \.element.id) { index, item in
+                            if index > 0 { Divider().padding(.leading, 44) }
+                            HStack(spacing: 10) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(item.kind == "totp" ? Theme.goldSoft : Theme.jadeSoft)
+                                    Image(systemName: item.kind == "totp" ? "clock.badge.checkmark" : "key.fill")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(item.kind == "totp" ? Theme.gold : Theme.jade)
+                                }
+                                .frame(width: 26, height: 26)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(item.name).font(.callout.monospaced().weight(.semibold))
+                                    Text(item.origins.joined(separator: ", "))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Text(item.kind == "totp" ? "2FA" : "password")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                Button {
+                                    pendingRemoval = item
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.borderless)
+                                .foregroundStyle(Theme.danger)
+                                .help("Remove \(item.name)")
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
                         }
-                        Spacer()
-                        Button("Remove", role: .destructive) {
-                            pendingRemoval = item
-                        }
-                        .controlSize(.small)
                     }
                 }
-                .frame(height: 150)
+                .frame(maxHeight: 170)
+                .card()
             }
 
-            Divider()
-            Text("Add Secret or TOTP Seed").font(.subheadline.weight(.semibold))
+            SectionTitle(text: "Add a secret", tint: Theme.jade)
             HStack {
                 TextField("name (e.g. github_pass)", text: $name)
                 Picker("", selection: $kind) {
@@ -383,12 +460,12 @@ struct SecretsWindow: View {
                     .foregroundStyle(.secondary)
             }
 
+            if let err = state.secretsError {
+                ErrorBanner(message: err)
+            }
             HStack {
-                if let err = state.secretsError {
-                    Text(err).font(.caption).foregroundStyle(.red)
-                }
                 Spacer()
-                Button("Save Secret") {
+                Button("Save to Keychain") {
                     Task {
                         let ok = await state.addSecret(
                             name: name,
@@ -402,12 +479,13 @@ struct SecretsWindow: View {
                         }
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryButtonStyle())
                 .disabled(name.isEmpty || origin.isEmpty || secretValue.count < minimumLength || state.isBusy)
             }
         }
-        .padding(18)
-        .frame(width: 460)
+        .textFieldStyle(.roundedBorder)
+        .padding(20)
+        .frame(width: 480)
         .task { await state.loadSecrets() }
         .confirmationDialog(
             "Remove \(pendingRemoval?.name ?? "this secret")?",
@@ -430,42 +508,74 @@ struct DoctorWindow: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("jiaoduan Environment Check")
-                    .font(.headline)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top) {
+                WindowHeader(
+                    symbol: "stethoscope",
+                    title: "Environment check",
+                    subtitle: summary
+                )
                 Spacer()
-                Button("Re-run") {
+                Button("Run again") {
                     Task { await state.loadDoctor() }
                 }
+                .buttonStyle(QuietButtonStyle(tint: Theme.jade, compact: true))
             }
             if let err = state.doctorRawError {
-                Text(err).foregroundStyle(.red).font(.caption)
+                ErrorBanner(message: err)
             }
             if let report = state.doctorReport {
-                List(report.checks) { check in
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: iconName(for: check.status))
-                            .foregroundStyle(color(for: check.status))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(check.name).font(.callout.monospaced().bold())
-                            Text(check.detail).font(.caption)
-                            if !check.hint.isEmpty {
-                                Text("→ \(check.hint)")
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(report.checks.enumerated()), id: \.element.id) { index, check in
+                            if index > 0 { Divider().padding(.leading, 36) }
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: iconName(for: check.status))
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(color(for: check.status))
+                                    .frame(width: 18)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(check.name).font(.callout.weight(.semibold))
+                                    Text(check.detail)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    if !check.hint.isEmpty {
+                                        Label(check.hint, systemImage: "arrow.turn.down.right")
+                                            .font(.caption)
+                                            .foregroundStyle(Theme.gold)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                Spacer(minLength: 0)
                             }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
                         }
                     }
                 }
-                .frame(height: 260)
+                .frame(height: 300)
+                .card()
             } else {
-                ProgressView("Running checks...")
-                    .task { await state.loadDoctor() }
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Running checks…").font(.callout).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 120)
+                .task { await state.loadDoctor() }
             }
         }
-        .padding(18)
-        .frame(width: 480)
+        .padding(20)
+        .frame(width: 500)
+    }
+
+    private var summary: String {
+        guard let checks = state.doctorReport?.checks else { return "Chrome, permissions, Keychain and the daemon." }
+        let failed = checks.filter { $0.status == "fail" }.count
+        let warned = checks.filter { $0.status == "warn" }.count
+        if failed > 0 { return "\(failed) to fix, \(warned) to look at." }
+        if warned > 0 { return "Ready, with \(warned) to look at." }
+        return "Everything is ready."
     }
 
     private func iconName(for status: String) -> String {
@@ -478,9 +588,9 @@ struct DoctorWindow: View {
 
     private func color(for status: String) -> Color {
         switch status {
-        case "ok": return .green
-        case "warn": return .orange
-        default: return .red
+        case "ok": return Theme.jade
+        case "warn": return Theme.gold
+        default: return Theme.danger
         }
     }
 }
