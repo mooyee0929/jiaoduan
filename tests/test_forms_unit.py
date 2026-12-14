@@ -1,10 +1,22 @@
 from __future__ import annotations
 
+import asyncio
+from typing import cast
+
 import pytest
 
-from jiaoduan.forms.drivers.web import marked_member
+from jiaoduan.forms.drivers import web as web_drivers
+from jiaoduan.forms.drivers.web import ListboxPopupDriver, marked_member
 from jiaoduan.forms.fill import confirmed, toggle_word
-from jiaoduan.forms.schema import FieldKind, match_option, same_phone, same_text, same_value
+from jiaoduan.forms.schema import (
+    DriverContext,
+    FieldKind,
+    match_option,
+    same_phone,
+    same_text,
+    same_value,
+)
+from jiaoduan.model import Action, Locator, Node, Role
 
 
 @pytest.mark.parametrize("classes, chosen", [
@@ -75,3 +87,53 @@ def test_match_option_treats_typographic_quotes_and_dashes_as_plain() -> None:
     assert match_option(options, "Other master's degree") == ("Other master’s degree", ())
     assert match_option(["Jan – Mar", "Apr – Jun"], "Jan - Mar")[0] == "Jan – Mar"
     assert same_value("“Yes”", '"Yes"')
+
+
+class _SlowVirtualList:
+    """A 30-row virtual list that redraws a couple of reads after each scroll."""
+
+    def __init__(self, redraw_after: int) -> None:
+        self.rows = [f"School {i}" for i in range(30)]
+        self.first = 0
+        self.redraw_after = redraw_after
+        self.pending = 0
+        self.scrolls = 0
+
+    def visible(self) -> list[Node]:
+        return [
+            Node(
+                handle=f"row-{i}", role=Role.OPTION, native_role="option", name=self.rows[i],
+                value=None, states=frozenset(), depth=1, actionable=True, container=False,
+                locator=Locator(Role.OPTION, self.rows[i]),
+            )
+            for i in range(self.first, min(self.first + 8, len(self.rows)))
+        ]
+
+    async def act(self, handle: object, action: Action, budget: float = 0.0) -> None:
+        self.scrolls += 1
+        self.pending = self.redraw_after
+
+    async def nodes(self) -> list[Node]:
+        if self.pending:
+            self.pending -= 1
+            if not self.pending:
+                self.first = min(self.first + 6, len(self.rows) - 8)
+        return self.visible()
+
+
+def test_listbox_waits_for_a_virtual_list_that_redraws_late() -> None:
+    rows = _SlowVirtualList(redraw_after=2)
+    ctx = cast(DriverContext, rows)
+    found, candidates = asyncio.run(ListboxPopupDriver()._find(ctx, "School 20", rows.visible()))
+    assert found is not None and found.name == "School 20"
+    assert candidates == ()
+
+
+def test_listbox_gives_up_once_the_list_stops_changing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(web_drivers, "_SCROLL_REDRAW_WAIT", 0.2)
+    rows = _SlowVirtualList(redraw_after=1)
+    ctx = cast(DriverContext, rows)
+    found, _ = asyncio.run(ListboxPopupDriver()._find(ctx, "Nowhere College", rows.visible()))
+    assert found is None
+    assert rows.first == len(rows.rows) - 8
+    assert rows.scrolls < 10
