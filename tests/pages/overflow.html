@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Long rows</title>
+<style>
+  body { height: 3000px; }
+  #list { height: 120px; overflow: auto; width: 160px; }
+  .row { height: 24px; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <div id="list" role="listbox" aria-label="Rows"></div>
+  <script>
+    const list = document.getElementById('list');
+    for (let i = 0; i < 40; i++) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.setAttribute('role', 'option');
+      row.textContent = i === 3
+        ? 'Row 3 with a name far too long to fit in this narrow list'
+        : `Row ${i}`;
+      list.appendChild(row);
+    }
+  </script>
+</body>
+</html>

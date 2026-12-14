@@ -322,3 +322,25 @@ def test_scrolling_a_replaced_row_is_stale_and_leaves_the_page_alone() -> None:
                 assert await evaluate("document.scrollingElement.scrollTop") == 0
 
     run(scenario())
+
+
+def test_scrolling_from_a_row_whose_text_spills_out_scrolls_its_list() -> None:
+    async def scenario() -> None:
+        with pages_server() as host:
+            async with engine_with_chrome() as engine:
+                opened = await engine.open("a", f"http://{host}/overflow.html")
+                surface = SurfaceId(opened.split()[0])
+                nodes, _ = await engine.read_surface("a", surface)
+                row = next(n for n in nodes if n.name.startswith("Row 3 with"))
+                backend = engine.backend_for(surface)
+                session = backend.page(surface).session  # type: ignore[attr-defined]
+                await backend.perform(surface, row.handle, Action(ActionKind.SCROLL))
+                res = await session.send("Runtime.evaluate", {
+                    "expression": "[list.scrollTop, document.scrollingElement.scrollTop]",
+                    "returnByValue": True,
+                })
+                list_top, page_top = res["result"]["value"]
+                assert list_top > 0
+                assert page_top == 0
+
+    run(scenario())

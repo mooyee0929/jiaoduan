@@ -216,7 +216,14 @@ SCROLL_JS = """function (dx, dy) {
   // A replaced element has no ancestors left, and the walk below would scroll the page.
   if (!this.isConnected) return {gone: true};
   let el = this.nodeType === 1 ? this : this.parentElement;
-  const tall = (e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1;
+  // Overflowing content alone is not a scroller: a row whose long text spills out would
+  // swallow the scroll. The axis being scrolled must allow scrolling too.
+  const scrolls = (overflow) => /(auto|scroll|overlay)/.test(overflow);
+  const tall = (e) => {
+    const style = getComputedStyle(e);
+    return (dy !== 0 && scrolls(style.overflowY) && e.scrollHeight > e.clientHeight + 1)
+      || (dx !== 0 && scrolls(style.overflowX) && e.scrollWidth > e.clientWidth + 1);
+  };
   while (el && el !== document.documentElement && !tall(el)) el = el.parentElement;
   const target = el || document.scrollingElement || document.documentElement;
   const box = target === document.scrollingElement || target === document.documentElement
