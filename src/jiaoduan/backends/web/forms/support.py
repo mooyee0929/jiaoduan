@@ -52,7 +52,7 @@ _CHOICE_HELPERS = _LABEL_HELPERS + """
     let members = [el];
     let key = '';
     if (el.tagName === 'INPUT' && el.type === 'radio' && el.name) {
-      members = [...(el.form || doc).querySelectorAll('input[type=radio]')]
+      members = [...(el.form || rootOf(el)).querySelectorAll('input[type=radio]')]
         .filter((r) => r.name === el.name);
       key = 'name:' + el.name;
     } else {
@@ -76,7 +76,7 @@ _CHOICE_HELPERS = _LABEL_HELPERS + """
       box = parent;
     }
     if (box && !question) {
-      const optionLabels = [...doc.querySelectorAll('label')].filter((label) => members.some(
+      const optionLabels = [...rootOf(el).querySelectorAll('label')].filter((label) => members.some(
         (m) => label.control === m || label.contains(m)));
       const walker = doc.createTreeWalker(box, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
