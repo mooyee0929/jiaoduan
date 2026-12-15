@@ -9,6 +9,7 @@ import pytest
 from jiaoduan.engine import Engine
 from jiaoduan.errors import LayerError
 from jiaoduan.gate import Policy
+from jiaoduan.model import Action, ActionKind, SurfaceId
 from tests.web_harness import engine_with_chrome, pages_server, run
 
 pytestmark = pytest.mark.chrome
@@ -295,3 +296,66 @@ def test_allow_policy_lets_commits_through() -> None:
                 assert "submitted" in result
 
     run(scenario())
+
+
+def test_scrolling_a_replaced_row_is_stale_and_leaves_the_page_alone() -> None:
+    async def scenario() -> None:
+        with pages_server() as host:
+            async with engine_with_chrome() as engine:
+                opened = await engine.open("a", f"http://{host}/rebuilt.html")
+                surface = SurfaceId(opened.split()[0])
+                nodes, _ = await engine.read_surface("a", surface)
+                row = next(n for n in nodes if n.name == "Row 3")
+                backend = engine.backend_for(surface)
+                session = backend.page(surface).session  # type: ignore[attr-defined]
+
+                async def evaluate(expression: str) -> object:
+                    res = await session.send(
+                        "Runtime.evaluate", {"expression": expression, "returnByValue": True}
+                    )
+                    return res["result"].get("value")
+
+                await evaluate("rebuild()")
+                with pytest.raises(LayerError) as caught:
+                    await backend.perform(surface, row.handle, Action(ActionKind.SCROLL))
+                assert caught.value.code == "STALE_REF"
+                assert await evaluate("document.scrollingElement.scrollTop") == 0
+
+    run(scenario())
+
+
+def test_scrolling_from_a_row_whose_text_spills_out_scrolls_its_list() -> None:
+    async def scenario() -> None:
+        with pages_server() as host:
+            async with engine_with_chrome() as engine:
+                opened = await engine.open("a", f"http://{host}/overflow.html")
+                surface = SurfaceId(opened.split()[0])
+                nodes, _ = await engine.read_surface("a", surface)
+                row = next(n for n in nodes if n.name.startswith("Row 3 with"))
+                backend = engine.backend_for(surface)
+                session = backend.page(surface).session  # type: ignore[attr-defined]
+                await backend.perform(surface, row.handle, Action(ActionKind.SCROLL))
+                res = await session.send("Runtime.evaluate", {
+                    "expression": "[list.scrollTop, document.scrollingElement.scrollTop]",
+                    "returnByValue": True,
+                })
+                list_top, page_top = res["result"]["value"]
+                assert list_top > 0
+                assert page_top == 0
+
+    run(scenario())
+
+
+def test_a_tab_preview_is_a_small_jpeg_of_what_it_shows() -> None:
+    import base64
+
+    async def scenario() -> tuple[bytes, dict[str, object]]:
+        with pages_server() as host:
+            async with engine_with_chrome() as engine:
+                opened = await open_basic(engine, host)
+                data = await engine.preview(opened.split()[0], width=320)
+                return base64.b64decode(data), await engine.operator_snapshot()
+
+    image, snapshot = run(scenario())
+    assert image[:2] == b"\xff\xd8"
+    assert snapshot["browser_visible"] is False

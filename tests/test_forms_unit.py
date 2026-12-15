@@ -1,10 +1,22 @@
 from __future__ import annotations
 
+import asyncio
+from typing import cast
+
 import pytest
 
-from jiaoduan.forms.drivers.web import marked_member
+from jiaoduan.errors import NOT_ACTIONABLE, STALE_REF, LayerError
+from jiaoduan.forms.drivers.web import ListboxPopupDriver, marked_member
 from jiaoduan.forms.fill import confirmed, toggle_word
-from jiaoduan.forms.schema import FieldKind, match_option, same_phone, same_text, same_value
+from jiaoduan.forms.schema import (
+    DriverContext,
+    FieldKind,
+    match_option,
+    same_phone,
+    same_text,
+    same_value,
+)
+from jiaoduan.model import Action, Locator, Node, Role
 
 
 @pytest.mark.parametrize("classes, chosen", [
@@ -75,3 +87,59 @@ def test_match_option_treats_typographic_quotes_and_dashes_as_plain() -> None:
     assert match_option(options, "Other master's degree") == ("Other master’s degree", ())
     assert match_option(["Jan – Mar", "Apr – Jun"], "Jan - Mar")[0] == "Jan – Mar"
     assert same_value("“Yes”", '"Yes"')
+
+
+class _RebuildingList:
+    """A 30-row virtual list whose rows get new handles each time it rebuilds them.
+
+    The tests rebuild it between the first reading and the first scroll, so the row the
+    driver scrolls from is already gone, as happened on the Linux CI runner.
+    """
+
+    def __init__(self, error: str = STALE_REF) -> None:
+        self.rows = [f"School {i}" for i in range(30)]
+        self.first = 0
+        self.build = 0
+        self.error = error
+        self.scrolls = 0
+
+    def visible(self) -> list[Node]:
+        return [
+            Node(
+                handle=(self.build, i), role=Role.OPTION, native_role="option",
+                name=self.rows[i], value=None, states=frozenset(), depth=1, actionable=True,
+                container=False, locator=Locator(Role.OPTION, self.rows[i]),
+            )
+            for i in range(self.first, min(self.first + 8, len(self.rows)))
+        ]
+
+    async def act(self, handle: object, action: Action, budget: float = 0.0) -> None:
+        if not isinstance(handle, tuple) or handle[0] != self.build:
+            raise LayerError(self.error, "the element left the page before it could be scrolled")
+        self.scrolls += 1
+        self.first = min(self.first + 6, len(self.rows) - 8)
+        self.build += 2
+
+    async def nodes(self) -> list[Node]:
+        return self.visible()
+
+
+def test_listbox_scrolls_again_from_a_fresh_row_when_the_list_rebuilt_it() -> None:
+    rows = _RebuildingList()
+    first = rows.visible()
+    rows.build += 1
+    found, candidates = asyncio.run(
+        ListboxPopupDriver()._find(cast(DriverContext, rows), "School 20", first)
+    )
+    assert found is not None and found.name == "School 20"
+    assert candidates == ()
+
+
+def test_listbox_does_not_retry_errors_other_than_a_stale_row() -> None:
+    rows = _RebuildingList(error=NOT_ACTIONABLE)
+    first = rows.visible()
+    rows.build += 1
+    with pytest.raises(LayerError) as caught:
+        asyncio.run(ListboxPopupDriver()._find(cast(DriverContext, rows), "School 20", first))
+    assert caught.value.code == NOT_ACTIONABLE
+    assert rows.scrolls == 0

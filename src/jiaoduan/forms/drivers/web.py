@@ -9,7 +9,7 @@ from typing import Any, ClassVar, cast
 
 from jiaoduan.backends.web.backend import WebBackend
 from jiaoduan.backends.web.tree import WebHandle
-from jiaoduan.errors import NOT_ACTIONABLE, LayerError
+from jiaoduan.errors import NOT_ACTIONABLE, STALE_REF, LayerError
 from jiaoduan.forms.fill import toggle_word
 from jiaoduan.forms.schema import (
     DriverContext,
@@ -32,6 +32,7 @@ _COMMIT_WAIT = 1.2
 _COMMIT_POLL = 0.1
 _OPTION_POLL = 0.1
 _SCROLL_PAGES = 25
+_SCROLL_RETRIES = 3
 
 # Naming helpers shared by the page scripts below.
 _LABEL_HELPERS = """
@@ -627,6 +628,26 @@ def _visible_options(nodes: Sequence[Node]) -> list[Node]:
     ]
 
 
+async def _scroll_past(ctx: DriverContext, options: list[Node]) -> bool:
+    """Scroll the list from its last shown option; False when there is nothing to scroll.
+
+    Virtual lists may rebuild their rows more than once per scroll, so the last option can
+    be replaced between reading it and scrolling from it; a fresh read gets the new row.
+    """
+    for _ in range(_SCROLL_RETRIES):
+        last = options[-1] if options else None
+        if last is None or last.handle is None:
+            return False
+        try:
+            await ctx.act(last.handle, Action(ActionKind.SCROLL), budget=0.4)
+            return True
+        except LayerError as exc:
+            if exc.code != STALE_REF:
+                raise
+        options = _visible_options(await ctx.nodes())
+    return False
+
+
 async def _wait_for_options(ctx: DriverContext, known: set[Handle]) -> list[Node]:
     """Options that appeared since ``known`` was taken: older ones belong to other widgets.
 
@@ -744,10 +765,8 @@ class ListboxPopupDriver:
                 return next(n for n in options if n.name == chosen), ()
             if candidates:
                 return None, candidates
-            last = options[-1]
-            if last.handle is None:
+            if not await _scroll_past(ctx, options):
                 break
-            await ctx.act(last.handle, Action(ActionKind.SCROLL), budget=0.4)
             options = _visible_options(await ctx.nodes())
             if not options or {n.name for n in options} <= seen:
                 break

@@ -11,6 +11,8 @@ keywords = ["ai", "agent", "browser", "mcp", "cdp", "accessibility", "automation
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -19,9 +21,19 @@ classifiers = [
 ]
 dependencies = [
     "mcp>=2.2",
+    # macOS: Accessibility for native apps, and the Touch ID sheet that approves commit gates
+    "pyobjc-framework-ApplicationServices>=10.0; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa>=10.0; sys_platform == 'darwin'",
 ]
 
+[project.urls]
+Homepage = "https://github.com/mooyee0929/jiaoduan"
+Repository = "https://github.com/mooyee0929/jiaoduan"
+Issues = "https://github.com/mooyee0929/jiaoduan/issues"
+Documentation = "https://github.com/mooyee0929/jiaoduan/blob/main/README.md"
+
 [project.optional-dependencies]
+# Kept so `jiaoduan[mac]` still installs; on macOS these now come with the base install.
 mac = [
     "pyobjc-framework-ApplicationServices>=10.0",
     "pyobjc-framework-Cocoa>=10.0",

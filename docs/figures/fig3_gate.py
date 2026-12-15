@@ -33,14 +33,14 @@ BX = 790
 o.append(f'<rect x="{BX}" y="0" width="{W - BX}" height="{H}" fill="{OPERATOR_BG}"/>')
 o.append(f'<rect x="{BX}" y="0" width="{W - BX}" height="{H}" fill="url(#hatch)" opacity="0.55"/>')
 o.append(line(BX, 0, BX, H, marker=None, color=RED, width=1.3, dash="7 4"))
-o.append(t(BX + 8, H - 10, "TTY only", 11, italic=True, fill=RED))
+o.append(t(BX + 8, H - 10, "person only", 11, italic=True, fill=RED))
 o.append(t(BX - 8, H - 10, "reachable by the model", 11, italic=True, fill=RED, anchor="end"))
 
 AG, JD, ST, OP = 90, 360, 620, 895
 s.head(AG, 16, "robot", "agent", "MCP tools", bottom=BOTTOM, color=PURPLE, bg=PURPLE_BG)
 s.head(JD, 16, "gear", "jiaoduand", "gate.py", bottom=BOTTOM, color=BLUE, bg=BLUE_BG)
 s.head(ST, 16, "server", "website", "Chrome → API", bottom=BOTTOM, color=GREEN, bg=GREEN_BG)
-s.head(OP, 16, "person", "operator", "own terminal", bottom=BOTTOM, color=AMBER, bg=AMBER_BG)
+s.head(OP, 16, "person", "operator", "Touch ID", bottom=BOTTOM, color=AMBER, bg=AMBER_BG)
 
 y = 106
 s.msg(AG, JD, y, 'act("e31", "press")', color=PURPLE)
@@ -62,7 +62,7 @@ o.append(t(AG - 62, 247, "stops; tells the person “g3”", 11.5, italic=True))
 
 s.msg(OP, JD + 5, 282, "$ jiaoduan gate approve g3", color=AMBER)
 o.append(step(OP - 20, 268, 3, color=AMBER))
-o.append(t(BX + 8, 300, "needs a controlling TTY", 10, italic=True, fill=MUTED))
+o.append(t(BX + 8, 300, "jiaoduand asks for Touch ID", 10, italic=True, fill=MUTED))
 s.msg(JD + 5, OP, 318, "approved g3", ret=True, color=BLUE)
 
 s.msg(AG, JD, 352, 'act("e31", "press", gate="g3")', color=PURPLE)

@@ -18,9 +18,18 @@ def test_every_documented_tool_is_offered_and_nothing_approves_gates() -> None:
     names = set(tools())
     assert names == {
         "surfaces", "open", "nav", "observe", "act", "key", "read", "fetch", "dialog",
-        "downloads", "wait", "form", "fill", "tools", "call", "report",
+        "downloads", "wait", "form", "fill", "tools", "call", "report", "request_approval",
     }
-    assert not any("gate" in name or "approve" in name for name in names)
+    # request_approval only asks: the daemon shows the person a Touch ID sheet and their answer
+    # decides (tests/test_daemon.py). No other tool may touch gates at all.
+    others = names - {"request_approval"}
+    assert not any("gate" in name or "approve" in name for name in others)
+
+
+def test_request_approval_asks_the_person_rather_than_approving() -> None:
+    description = tools()["request_approval"].description or ""
+    assert description.startswith("Ask the person")
+    assert "Touch ID" in description
 
 
 def test_act_offers_every_engine_action() -> None:

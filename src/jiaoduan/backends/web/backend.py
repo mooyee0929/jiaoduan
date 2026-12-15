@@ -77,6 +77,7 @@ _STABLE_ATTEMPTS = 12
 _STABLE_WAIT = 0.03
 _OPEN_BUDGET = 15.0
 _SCROLL_FRACTION = 0.8
+_PREVIEW_TIMEOUT = 5.0
 _GONE_MESSAGES = ("no node", "could not find node", "does not belong", "cannot find context")
 
 OBSERVER_JS = f"""(() => {{
@@ -213,8 +214,17 @@ CARET_END_JS = """function () {
 }"""
 
 SCROLL_JS = """function (dx, dy) {
+  // A replaced element has no ancestors left, and the walk below would scroll the page.
+  if (!this.isConnected) return {gone: true};
   let el = this.nodeType === 1 ? this : this.parentElement;
-  const tall = (e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1;
+  // Overflowing content alone is not a scroller: a row whose long text spills out would
+  // swallow the scroll. The axis being scrolled must allow scrolling too.
+  const scrolls = (overflow) => /(auto|scroll|overlay)/.test(overflow);
+  const tall = (e) => {
+    const style = getComputedStyle(e);
+    return (dy !== 0 && scrolls(style.overflowY) && e.scrollHeight > e.clientHeight + 1)
+      || (dx !== 0 && scrolls(style.overflowX) && e.scrollWidth > e.clientWidth + 1);
+  };
   while (el && el !== document.documentElement && !tall(el)) el = el.parentElement;
   const target = el || document.scrollingElement || document.documentElement;
   const box = target === document.scrollingElement || target === document.documentElement
@@ -1195,6 +1205,11 @@ class WebBackend:
             session, web.backend_id, SCROLL_JS, [{"value": dx}, {"value": dy}]
         )
         info = res.get("result", {}).get("value")
+        if isinstance(info, dict) and info.get("gone"):
+            raise LayerError(
+                STALE_REF, "the element left the page before it could be scrolled",
+                hint="call observe and use a ref from it",
+            )
         if isinstance(info, dict):
             pct = info.get("pct", 0)
             edge = " | at bottom" if info.get("atBottom") else ""
@@ -1303,6 +1318,28 @@ class WebBackend:
         await session.send(
             "Input.dispatchKeyEvent", {**base, "type": "keyUp"}, timeout=_INPUT_TIMEOUT
         )
+
+    # Used by operator views
+
+    async def preview(self, surface: SurfaceId, width: int) -> str:
+        """The visible part of a tab as a base64 JPEG at most ``width`` pixels wide."""
+        page = self._page(surface)
+        metrics = await page.session.send("Page.getLayoutMetrics", timeout=_PREVIEW_TIMEOUT)
+        view = metrics["cssVisualViewport"]
+        scale = min(1.0, width / max(1.0, float(view["clientWidth"])))
+        shot = await page.session.send("Page.captureScreenshot", {
+            "format": "jpeg", "quality": 70, "fromSurface": True,
+            "clip": {
+                "x": view["pageX"], "y": view["pageY"], "width": view["clientWidth"],
+                "height": view["clientHeight"], "scale": scale,
+            },
+        }, timeout=_PREVIEW_TIMEOUT)
+        return str(shot["data"])
+
+    @property
+    def visible(self) -> bool:
+        """Whether agents' Chrome windows are on screen, as opposed to headless."""
+        return not self._options.headless
 
     # Used by widget drivers
 

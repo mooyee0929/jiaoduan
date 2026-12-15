@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-linux:
+    name: Linux (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: uv sync --extra dev --extra pdf
+      - run: uv run ruff check src tests bench
+      - run: uv run mypy
+      - run: uv run pytest
+      - name: End-to-end tests against headless Chrome
+        if: matrix.python-version == '3.13'
+        run: |
+          # Ubuntu 24.04 restricts unprivileged user namespaces, which Chrome's sandbox needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          google-chrome --version
+          uv run pytest -m chrome
+      - if: matrix.python-version == '3.13'
+        run: uv build
+
+  macos:
+    name: macOS (Python 3.13 + JiaoduanMenu)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - run: uv sync --extra dev --extra mac --extra pdf
+      - run: uv run ruff check src tests bench
+      - run: uv run mypy
+      - run: uv run pytest
+      - name: Build SwiftUI Menubar App
+        run: ./macos/scripts/build_app.sh --no-open

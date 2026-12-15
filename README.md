@@ -33,7 +33,7 @@
 - **Zero screenshots, scoped diffs** — Instead of 1,400+ token screenshots every turn, `jiaoduan` reads the accessibility tree into compact `[eN]` refs and returns **only what changed** after each click.
 - **Solves real-world form traps** — Handles React controlled inputs, hidden file choosers, late-loading comboboxes, 200-item virtual lists, `date`/`range`/`richtext`, and delayed autofill overwrites.
 - **Evidence levels, not hallucinations** — Every action reports verification strength (`none` → `tree` → `driver` → `network`) and catches fake `"Saved"` toasts when the API returned `500`.
-- **Human-safe by default** — Irreversible submits pause for `jiaoduan gate approve` in your terminal. Passwords & 2FA live in Keychain (`{{secret:...}}` / `{{totp:...}}`) and are masked everywhere.
+- **Human-safe by default** — Irreversible submits pause until you approve them with Touch ID or your login password, which jiaoduand asks for itself. Passwords & 2FA live in Keychain (`{{secret:...}}` / `{{totp:...}}`) and are masked everywhere.
 
 > **What does 角端 (jiaoduan) mean?** A mythical beast said to understand every language, perceive events far away, and report back truthfully.
 
@@ -43,39 +43,82 @@
 
 <img src="docs/assets/how-it-works.svg" alt="Architecture: MCP clients reach the jiaoduand daemon over stdio and a unix socket; the daemon drives a direct HTTP reader, Chrome over a CDP pipe, and macOS apps; the commit gate and secrets straddle a trust boundary with the operator's terminal below it" width="100%">
 
-<sub><b>Figure 2.</b> Process layout and the path of one submit. (1) An MCP client or plan worker calls a tool over stdio; <code>jiaoduan-mcp</code> forwards it to the daemon over a unix socket. (2) The engine resolves the <code>[eN]</code> ref and checks who holds the surface. (3) A submit-like action stops at the commit gate. (4) The operator approves it from their own terminal. (5) The click goes to Chrome over the CDP pipe, and the API response becomes the action's evidence. The dashed red line is the trust boundary; hatched halves of a module can only be driven from below it.</sub>
+<sub><b>Figure 2.</b> Process layout and the path of one submit. (1) An MCP client or plan worker calls a tool over stdio; <code>jiaoduan-mcp</code> forwards it to the daemon over a unix socket. (2) The engine resolves the <code>[eN]</code> ref and checks who holds the surface. (3) A submit-like action stops at the commit gate. (4) The operator approves it from their terminal or the menu bar app, and the daemon asks for Touch ID or the login password. (5) The click goes to Chrome over the CDP pipe, and the API response becomes the action's evidence. The dashed red line is the trust boundary; hatched halves of a module can only be driven from below it.</sub>
 
 - **Fast Read Path (`fetch`, `read`)** — Static docs, RSS/Atom feeds, and HTML tables skip the browser completely (`Markdown`, `CSV`, `JSONL`, or `PDF`), falling back to Chrome only when JS rendering is required.
 - **Action & Verification Engine (`form`, `fill`, `act`)** — Keeps semantic `[eN]` refs working across React re-renders, runs framework-aware drivers, verifies the actual DOM + network response, and surfaces JS/console/500 error bodies immediately.
-- **Human Safety Boundary** — Irreversible steps block at the TTY Commit Gate outside the model's control; credentials are injected origin-locked from Keychain and redacted before the model sees any output.
+- **Human Safety Boundary** — Irreversible steps block at the Commit Gate until a person passes the macOS authentication sheet, which no process can answer for them; credentials are injected origin-locked from Keychain and redacted before the model sees any output.
 
-<img src="docs/assets/commit-gate.svg" alt="Commit gate protocol: act on a submit button returns COMMIT_GATED g3, the operator runs jiaoduan gate approve g3 in their terminal, and the repeated act with gate=g3 clicks and reports evidence network" width="100%">
+<img src="docs/assets/commit-gate.svg" alt="Commit gate protocol: act on a submit button returns COMMIT_GATED g3, the operator runs jiaoduan gate approve g3 and passes Touch ID, and the repeated act with gate=g3 clicks and reports evidence network" width="100%">
 
-<sub><b>Figure 3.</b> The commit-gate protocol. The first <code>act</code> on a submit button returns <code>COMMIT_GATED</code> and nothing reaches the site. Approval only comes from a terminal with a controlling TTY, and the token it produces works once, for the same agent, surface and ref. With <code>JIAODUAN_NET_GATE=1</code> the gate also covers requests a page sends without a button press.</sub>
+<sub><b>Figure 3.</b> The commit-gate protocol. The first <code>act</code> on a submit button returns <code>COMMIT_GATED</code> and nothing reaches the site. Approval needs the person at the macOS authentication sheet, which the daemon shows whichever client asked, and the token it produces works once, for the same agent, surface and ref. With <code>JIAODUAN_NET_GATE=1</code> the gate also covers requests a page sends without a button press.</sub>
 
 ---
 
 ## Quick Start
 
+Needs Python 3.11+ and Google Chrome. On macOS, Touch ID support comes with the install.
+
 ```bash
-uv sync --extra mac          # drop --extra mac on Linux; add --extra pdf for PDF reading
-claude mcp add jiaoduan -- uv --directory "$PWD" run jiaoduan-mcp
+pipx install jiaoduan        # or: uv tool install jiaoduan; add [pdf] for PDF reading
+jiaoduan init                # registers jiaoduan-mcp with the MCP clients it finds
+jiaoduan doctor              # checks Chrome, permissions, Keychain, approvals and the daemon
 ```
+
+`init` knows Claude Code, Claude Desktop, Cursor, Antigravity, Gemini CLI, Codex CLI and VS Code; name one with `--client` (for example `jiaoduan init --client codex`). Any other MCP client can launch the `jiaoduan-mcp` command over stdio.
+
+Restart your MCP client and ask it to open a page. The daemon starts on the first tool call and stops after 30 idle minutes.
+
+To follow along, run `jiaoduan watch` in a second terminal. It prints every step agents take, and when one stops at a commit gate it asks you right there: `a` approves (after Touch ID or your password), `r` rejects. On macOS the agent can also call `request_approval`, which shows the Touch ID sheet for its paused action without you switching windows. Chrome runs headless by default; `jiaoduan settings show-browser on` shows it from the next start.
+
+<details>
+<summary><b>From a source checkout</b></summary>
+
+```bash
+uv sync                      # add --extra pdf for PDF reading
+uv run jiaoduan init
+uv run jiaoduan doctor
+
+# Optional (macOS): build & launch the menu bar companion app (gate approvals, secrets, sign-in)
+./macos/scripts/build_app.sh
+```
+
+</details>
+
+<details>
+<summary><b>Menu bar app (optional, macOS 14+)</b></summary>
+
+JiaoduanMenu approves gates, shows a live picture of every tab with the steps agents took, manages secrets and signs in to sites from the menu bar. On first launch a setup guide walks through installing the command line, connecting your AI apps, checking the Mac and trying a first prompt; reopen it from **Setup guide** in the menu. It drives the `jiaoduan` command, so `pipx install jiaoduan` first.
+
+1. Download `JiaoduanMenu-macOS.zip` from the [latest release](https://github.com/mooyee0929/jiaoduan/releases/latest), unzip it and move `JiaoduanMenu.app` to `/Applications`.
+2. The app is not signed with an Apple Developer ID, so macOS blocks the first launch. Open it once and close the warning, then go to **System Settings > Privacy & Security**, find the line about JiaoduanMenu and click **Open Anyway**. Or clear the download flag from a terminal:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/JiaoduanMenu.app
+   ```
+
+3. Repeat step 2 after each update. If you gave JiaoduanMenu Accessibility access, macOS ties it to that exact build, so turn it off and on again in **Privacy & Security > Accessibility**.
+
+</details>
 
 <details open>
 <summary><b>Everyday operator commands (login, approvals, secrets)</b></summary>
 
 ```bash
 # 1. Sign in once on the dedicated Chrome profile (opens a visible window)
-uv run jiaoduan login https://example.com
+jiaoduan login https://example.com
 
-# 2. Approve a paused commit from your own terminal (never inside the model's tools)
-uv run jiaoduan gate list
-uv run jiaoduan gate approve g3
+# 2. Watch agents work and approve paused commits as they come (Touch ID or your password)
+jiaoduan watch
+jiaoduan gate list               # or one at a time
+jiaoduan gate approve g3
 
 # 3. Store origin-bound passwords & 2FA seeds outside the AI's context
-uv run jiaoduan secret add github_pass --origin https://github.com
-uv run jiaoduan secret add github_2fa  --origin https://github.com --kind totp
+jiaoduan secret add github_pass --origin https://github.com
+jiaoduan secret add github_2fa  --origin https://github.com --kind totp
+
+# 4. Show the Chrome window while agents work (from the next daemon start)
+jiaoduan settings show-browser on
 ```
 
 Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`; values resolve only on the matching origin and are masked in every reply. Policy is set via `JIAODUAN_COMMIT=ask` (default), `deny`, or `allow`, and `JIAODUAN_NET_GATE=1` adds CDP `Fetch` interception on mutating requests.
@@ -97,6 +140,7 @@ Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`
 | | `key(keys)` | Key chords (`cmd+a`, `Enter`) sent to the target surface, never stealing frontmost focus |
 | **Forms** | `form(root?)`, `fill(values)` | Inspect all fields (`text`, `number`, `date`, `range`, `richtext`, `select`, `combobox`, `listbox`, `toggle`, `radio`, `buttons`, `file`) and fill + read back in one call |
 | **Dialogs & Files** | `dialog(accept, text?)`, `downloads()` | Answer pending `alert`/`confirm`/`prompt` dialogs; inspect managed downloads |
+| **Approval** | `request_approval(gate)` | Ask the person to approve this agent's own paused action with Touch ID or their password (macOS); the person decides, and cancelling rejects the gate |
 | **Wait & Flows** | `wait(expect)` | Block until `value`, `checked`, `text_visible`, `appears`, `gone`, `url`, `request`, `download`, or `stable_ms` holds |
 | | `tools()`, `call(name, args)`, `report(...)` | Run data-only TOML adapters; report worker results in multi-agent plans |
 
@@ -242,7 +286,7 @@ Run with `jiaoduan run plan.toml`. Workers share one browser with per-surface cl
 > **What this does and does not guarantee:**
 
 - **Reading a value back ≠ server persistence.** That is why actions report an `evidence` level rather than a blind `"verified"` flag.
-- **Commit gates are defense in depth.** Label/submit heuristics plus optional CDP `Fetch` interception (`JIAODUAN_NET_GATE=1`) catch most mutations, while approvals stay outside the model (`jiaoduan gate approve` requires a controlling TTY).
+- **Commit gates are defense in depth.** Label/submit heuristics plus optional CDP `Fetch` interception (`JIAODUAN_NET_GATE=1`) catch most mutations, while approvals need Touch ID or the login password, asked by the daemon itself. Linux has no such sheet yet: there `JIAODUAN_APPROVE=none` must be set, and then any process running as you, an agent with a shell included, can approve.
 - **Requires an accessibility tree or extractable DOM.** Canvas-drawn games and scanned images return `NO_ACCESSIBLE_TREE` rather than faking success.
 - **No CAPTCHA solving or bot-evasion.** Challenge pages surface cleanly in `observe` for a human to handle via `jiaoduan login`.
 - **Platforms:** Web on macOS & Linux (`--remote-debugging-pipe`); native apps on macOS.
@@ -250,7 +294,7 @@ Run with `jiaoduan run plan.toml`. Workers share one browser with per-surface cl
 ## Development
 
 ```bash
-uv sync --extra dev --extra mac --extra pdf
+uv sync --extra dev --extra pdf
 uv run pytest                  # unit tests, no browser
 uv run pytest -m chrome        # real headless Chrome E2E suite
 uv run pytest -m mac           # real Accessibility against a Cocoa fixture app
@@ -259,4 +303,8 @@ uv run mypy && uv run ruff check src tests bench
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md). Personal, research, educational and other noncommercial use is free; commercial use needs a separate license from the author.
+[PolyForm Noncommercial 1.0.0](LICENSE.md). Personal, research, educational and other noncommercial use is free.
+
+**Commercial use** (inside a company, in a paid product or service, or for client work) needs a separate license. Open an issue titled "Commercial license" with the [`commercial-license`](https://github.com/mooyee0929/jiaoduan/issues/new?labels=commercial-license&title=Commercial%20license) label, saying who you are and how you plan to use jiaoduan; you will get a reply with terms. Leave out anything confidential: issues are public.
+
+Security problems go through [private vulnerability reporting](SECURITY.md), not public issues. Changes are listed in the [changelog](CHANGELOG.md).

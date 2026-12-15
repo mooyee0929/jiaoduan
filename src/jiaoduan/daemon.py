@@ -22,14 +22,23 @@ from pathlib import Path
 from typing import Any
 
 from jiaoduan import __version__, paths
+from jiaoduan.activity import WATCHED_OPS, ActivityLog
 from jiaoduan.backends.web.backend import WebBackend, WebOptions
 from jiaoduan.backends.web.cdp import CdpDisconnected, CdpError, CdpTimeout
 from jiaoduan.backends.web.launch import default_profile
 from jiaoduan.backends.web.netgate import NET_GATE_ENV
 from jiaoduan.engine import Engine, jsonable_expect
-from jiaoduan.errors import BACKEND_UNAVAILABLE, INVALID_ARGS, LayerError
+from jiaoduan.errors import (
+    BACKEND_UNAVAILABLE,
+    COMMIT_DENIED,
+    INVALID_ARGS,
+    PERMISSION_DENIED,
+    LayerError,
+)
 from jiaoduan.gate import POLICY_ENV, Gate, Policy
 from jiaoduan.model import Backend, Delivery
+from jiaoduan.presence import TOUCH_ID, PresenceCheck, default_presence
+from jiaoduan.settings import load as load_settings
 from jiaoduan.trace import Trace
 
 log = logging.getLogger(__name__)
@@ -45,12 +54,24 @@ PROFILE_ENV = "JIAODUAN_PROFILE"
 MOCK_KEYCHAIN_ENV = "JIAODUAN_MOCK_KEYCHAIN"
 
 
+def show_browser() -> bool:
+    """JIAODUAN_HEADED wins when set; otherwise the person's saved setting decides."""
+    configured = os.environ.get(HEADED_ENV)
+    if configured is not None:
+        return configured == "1"
+    try:
+        return load_settings().show_browser
+    except LayerError as exc:
+        log.warning("ignoring settings: %s", exc.message)
+        return False
+
+
 def web_options() -> WebOptions:
     profile = os.environ.get(PROFILE_ENV)
     policy = Policy(os.environ.get(POLICY_ENV, Policy.ASK.value))
     return WebOptions(
         profile=Path(profile) if profile else default_profile(),
-        headless=os.environ.get(HEADED_ENV) != "1",
+        headless=not show_browser(),
         mock_keychain=os.environ.get(MOCK_KEYCHAIN_ENV) == "1",
         page_guard=policy is not Policy.ALLOW,
         net_gate=os.environ.get(NET_GATE_ENV) == "1",
@@ -71,16 +92,34 @@ def build_backends() -> dict[str, Backend]:
 
 
 class Daemon:
-    def __init__(self, engine: Engine, idle_seconds: float = _IDLE_SECONDS) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        idle_seconds: float = _IDLE_SECONDS,
+        presence: PresenceCheck | None = None,
+    ) -> None:
         self.engine = engine
+        self.presence = presence or default_presence()
+        self.activity = ActivityLog()
+        self._approving = asyncio.Lock()
         self._idle_seconds = idle_seconds
         self._connections: dict[str, int] = defaultdict(int)
+        self._operators: dict[str, int] = defaultdict(int)
         self._last_active = time.monotonic()
         self._stop = asyncio.Event()
         self._ops = self._operations()
 
     def stop(self) -> None:
         self._stop.set()
+
+    async def _approve(self, gate_id: str) -> str:
+        """Approve a pending gate once the person proves they are here, whoever asked."""
+        async with self._approving:
+            request = self.engine.gate.pending_request(gate_id)
+            await self.presence.confirm(
+                f"approve {request.what} ({request.agent} on {request.surface}, {gate_id})"
+            )
+            return self.engine.gate_approve(gate_id)
 
     def _operations(self) -> dict[str, Op]:
         engine = self.engine
@@ -140,14 +179,37 @@ class Daemon:
         async def release(agent: str, a: JsonObject) -> str:
             return await engine.release(agent, a.get("surface"), bool(a.get("close", False)))
 
+        async def request_approval(agent: str, a: JsonObject) -> str:
+            """Show the person the Touch ID sheet for this agent's own gate, and wait."""
+            gate_id = str(a["gate"])
+            request = engine.gate.pending_request(gate_id)
+            if request.agent != agent:
+                raise LayerError(PERMISSION_DENIED, f"{gate_id} belongs to another agent")
+            if self.presence.name != TOUCH_ID:
+                raise LayerError(
+                    PERMISSION_DENIED,
+                    "this machine has no Touch ID or password check, so the person must approve",
+                    hint=f"ask them to run `jiaoduan gate approve {gate_id}`, then repeat the "
+                    f"call with gate={gate_id}",
+                )
+            try:
+                approved = await self._approve(gate_id)
+            except LayerError as exc:
+                if exc.code == COMMIT_DENIED:
+                    # A cancelled sheet ends the request, so it cannot be shown again and again.
+                    engine.gate_reject(gate_id)
+                raise
+            return f"{approved}; now repeat the same call with gate={gate_id}"
+
         async def status(_: str, __: JsonObject) -> str:
-            agents = ", ".join(k for k, v in self._connections.items() if v) or "none"
+            agents = ", ".join(self._agent_names()) or "none"
             return f"jiaoduan {__version__} pid {os.getpid()} agents: {agents}"
 
         return {
             "surfaces": surfaces, "open": open_surface, "nav": nav, "dialog": dialog,
             "downloads": downloads, "observe": observe, "act": act, "key": key,
             "read": read, "fetch": fetch, "wait": wait, "release": release, "status": status,
+            "request_approval": request_approval,
             **self._form_ops(), **self._adapter_ops(),
         }
 
@@ -196,7 +258,7 @@ class Daemon:
             return engine.gate_list()
 
         async def gate_approve(_: str, a: JsonObject) -> str:
-            return engine.gate_approve(str(a["id"]))
+            return await self._approve(str(a["id"]))
 
         async def gate_reject(_: str, a: JsonObject) -> str:
             return engine.gate_reject(str(a["id"]))
@@ -208,9 +270,32 @@ class Daemon:
         async def reports(_: str, __: JsonObject) -> str:
             return engine.reports_json()
 
+        async def activity(_: str, a: JsonObject) -> str:
+            since = int(a.get("since", 0))
+            return json.dumps(
+                {"seq": self.activity.seq, "entries": self.activity.since(since)},
+                ensure_ascii=False,
+            )
+
+        async def preview(_: str, a: JsonObject) -> str:
+            return await engine.preview(str(a["surface"]), int(a.get("width", 480)))
+
+        async def operator_snapshot(_: str, __: JsonObject) -> str:
+            snapshot = await engine.operator_snapshot()
+            payload = {
+                "version": __version__,
+                "pid": os.getpid(),
+                "policy": engine.gate.policy.value,
+                "approval_check": self.presence.name,
+                "agents": self._agent_names(),
+                **snapshot,
+            }
+            return json.dumps(payload, ensure_ascii=False)
+
         return {
             "gate_list": gate_list, "gate_approve": gate_approve, "gate_reject": gate_reject,
-            "shutdown": shutdown, "reports": reports,
+            "shutdown": shutdown, "reports": reports, "operator_snapshot": operator_snapshot,
+            "activity": activity, "preview": preview,
         }
 
     async def handle(self, agent: str, operator: bool, request: JsonObject) -> JsonObject:
@@ -222,10 +307,13 @@ class Daemon:
             if op is None:
                 raise LayerError(INVALID_ARGS, f"unknown operation {op_name!r}")
             arguments = request.get("args") or {}
-            response.update(ok=True, text=self.engine.mask(await op(agent, arguments)))
+            text = self.engine.mask(await op(agent, arguments))
+            response.update(ok=True, text=text)
+            self._record(agent, operator, op_name, arguments, text, None)
         except LayerError as exc:
             exc.message = self.engine.mask(exc.message)
             response.update(ok=False, error=_encode(exc))
+            self._record(agent, operator, op_name, request.get("args") or {}, exc.message, exc.code)
         except KeyError as exc:
             response.update(ok=False, error=_encode(
                 LayerError(INVALID_ARGS, f"{op_name} is missing {exc}")
@@ -238,17 +326,33 @@ class Daemon:
             )))
         return response
 
+    def _record(
+        self, agent: str, operator: bool, op: str, args: JsonObject, outcome: str,
+        code: str | None,
+    ) -> None:
+        if operator or op not in WATCHED_OPS:
+            return
+        current = self.engine.state(agent).current
+        self.activity.add(
+            agent, op, args, str(current) if current else None, outcome,
+            ok=code is None, code=code,
+        )
+
     async def _serve_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         agent: str | None = None
+        operator = False
         try:
             hello = json.loads(await reader.readline())
             agent = str(hello["agent"])
             operator = hello.get("role") == "operator"
-            self._connections[agent] += 1
+            # Operator connections (the CLI, a menu bar app polling) neither count as agents
+            # nor keep an idle daemon, and the browser behind it, alive.
+            (self._operators if operator else self._connections)[agent] += 1
             while line := await reader.readline():
-                self._last_active = time.monotonic()
+                if not operator:
+                    self._last_active = time.monotonic()
                 response = await self.handle(agent, operator, json.loads(line))
                 writer.write(json.dumps(response, ensure_ascii=False).encode("utf-8") + b"\n")
                 await writer.drain()
@@ -258,11 +362,15 @@ class Daemon:
             log.info("client went away: %s", exc)
         finally:
             if agent is not None:
-                self._connections[agent] -= 1
-                if self._connections[agent] == 0:
+                (self._operators if operator else self._connections)[agent] -= 1
+                if self._connections[agent] == 0 and self._operators[agent] == 0:
                     self.engine.disconnect(agent)
-            self._last_active = time.monotonic()
+                if not operator:
+                    self._last_active = time.monotonic()
             writer.close()
+
+    def _agent_names(self) -> list[str]:
+        return sorted(name for name, count in self._connections.items() if count)
 
     async def _watch_idle(self) -> None:
         while not self._stop.is_set():

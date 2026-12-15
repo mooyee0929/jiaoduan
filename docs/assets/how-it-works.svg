@@ -44,7 +44,7 @@
 <rect x="0" y="452" width="1000" height="138" fill="url(#hatch)" opacity="0.55"/>
 <line x1="0" y1="452" x2="1000" y2="452" stroke="#b3261e" stroke-width="1.3" stroke-dasharray="7 4"/>
 <text x="988" y="445" class="t" font-size="11.5" text-anchor="end" font-style="italic" style="fill:#b3261e">model plane: everything the agent can reach through MCP tools</text>
-<text x="988" y="468" class="t" font-size="11.5" text-anchor="end" font-style="italic" style="fill:#b3261e">operator plane: needs a controlling TTY, never exposed as a tool</text>
+<text x="988" y="468" class="t" font-size="11.5" text-anchor="end" font-style="italic" style="fill:#b3261e">operator plane: needs Touch ID or the login password, never a tool</text>
 <rect x="24" y="66" width="176" height="56" rx="1.5" fill="#f0ebf8" stroke="#6b4fa0" stroke-width="1.1"/>
 <use href="#i-robot" x="34" y="80" width="26" height="26" class="ic" style="stroke:#6b4fa0"/>
 <text x="70" y="90" class="t" font-size="15" style="fill:#6b4fa0">MCP client</text>
