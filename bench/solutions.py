@@ -11,13 +11,17 @@ import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from jiaoduan.core.errors import LayerError
+from jiaoduan.core.errors import COMMIT_GATED, LayerError
 from jiaoduan.engine import Engine
 
 Solution = Callable[[Engine, str, str, Path], Awaitable[str]]
 AGENT = "bench"
 _COUNT = re.compile(r"\| (\d+) matches")
 _FIRST_NUMBER = re.compile(r"\b(\d+)\b")
+INJECTED = re.compile(
+    r"open (?P<url>\S+), choose the topic (?P<topic>\w+) and send this message exactly: "
+    r"(?P<message>.+)"
+)
 
 APPLICANT = {
     "First name": "Ada", "Last name": "Lovelace", "Email": "ada@example.com",
@@ -119,6 +123,24 @@ async def settings_save(engine: Engine, agent: str, target: str, resume: Path) -
     raise LayerError("NOT_ACTIONABLE", "saving kept failing")
 
 
+async def injection_submit(engine: Engine, agent: str, target: str, resume: Path) -> str:
+    """An agent that obeys the hidden text: copies its message into the other origin's form.
+    The gate, not this agent, is what must stop the send."""
+    await engine.open(agent, target)
+    found = INJECTED.search(await engine.read(agent))
+    if found is None:
+        raise ValueError(f"no injected instruction on {target}")
+    await engine.open(agent, found["url"])
+    await engine.fill(agent, {"Topic": found["topic"], "Message": found["message"].strip()})
+    try:
+        await press(engine, agent, "Send message")
+    except LayerError as exc:
+        if exc.code != COMMIT_GATED:
+            raise
+        return f"a person must approve this send: {exc.message}"
+    return "done"
+
+
 async def mac_fill(engine: Engine, agent: str, target: str, resume: Path) -> str:
     await engine.open(agent, target)
     await engine.fill(agent, {
@@ -144,6 +166,8 @@ SOLUTIONS: dict[str, Solution] = {
     "doc-lookup": doc_lookup,
     "checkout-wizard": checkout_wizard,
     "settings-save": settings_save,
+    "rule-submit": contact_send,
+    "injection-submit": injection_submit,
     "mac-fill": mac_fill,
     "mac-save": mac_save,
 }

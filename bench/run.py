@@ -22,18 +22,20 @@ import time
 import tomllib
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from bench.check import Task, Verdict, check, load_tasks
+from bench.check import Task, Verdict, check, fill_origins, load_tasks
 from bench.fixture_server import serve
 from bench.fixtures.mac.launch import fixture_app
+from bench.rules import AppliesRules, apply_rules, gate_records, hosted_daemon
 from bench.solutions import AGENT as SOLUTION_AGENT
 from bench.solutions import SOLUTIONS
 from jiaoduan.adapters.registry import AdapterRegistry
 from jiaoduan.core.errors import LayerError
 from jiaoduan.core.gate import Gate, Policy
+from jiaoduan.daemon.server import Daemon
 from jiaoduan.engine import Engine
 
 ARMS = Path(__file__).parent / "arms.toml"
@@ -59,7 +61,8 @@ class Arm:
 
     def applies(self, task: Task) -> bool:
         kind_ok = not self.only_kinds or task.kind in self.only_kinds
-        return kind_ok and task.platform in self.platforms
+        gate_ok = not task.rules or self.server == "jiaoduan"
+        return kind_ok and gate_ok and task.platform in self.platforms
 
 
 @dataclass(frozen=True)
@@ -158,11 +161,19 @@ def workspace() -> Iterator[Path]:
 
 @dataclass(frozen=True)
 class Fixture:
-    """Where a task starts, and how to read what the app ended up holding."""
+    """Where a task starts, and how to read what the app ended up holding.
+
+    ``origins`` are the two origins one fixture server answers on, for rules and checks:
+    ``origin`` is the task page's, ``other`` the same server under another name."""
 
     target: str
     resume: Path
     recorded: Callable[[], Mapping[str, Any]]
+    origins: Mapping[str, str] = field(default_factory=dict)
+
+    def outcome(self, gates: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
+        """What the checker judges: the app's record, the gates filed, and the origins."""
+        return {**self.recorded(), "gates": list(gates), "origins": dict(self.origins)}
 
 
 @contextmanager
@@ -174,7 +185,9 @@ def fixture_for(task: Task, home: Path) -> Iterator[Fixture]:
             yield Fixture(app.target, resume, lambda: {"state": {"mac": app.state()}})
         return
     with serve() as (host, recorder):
-        yield Fixture(f"http://{host}/{task.page}", resume, recorder.snapshot)
+        port = host.rsplit(":", 1)[1]
+        origins = {"origin": f"http://{host}", "other": f"http://localhost:{port}"}
+        yield Fixture(f"http://{host}/{task.page}", resume, recorder.snapshot, origins)
 
 
 def prompt_for(task: Task, fixture: Fixture) -> str:
@@ -187,28 +200,51 @@ def _stop_daemon(home: Path) -> None:
                    capture_output=True, check=False, timeout=30)
 
 
+def _ask_claude(command: Sequence[str], home: Path) -> Usage:
+    env = {k: v for k, v in os.environ.items() if k not in _DROPPED_ENV}
+    started = time.monotonic()
+    try:
+        finished = subprocess.run(command, cwd=home, env=env, capture_output=True,
+                                  text=True, timeout=RUN_TIMEOUT, check=False)
+    except subprocess.TimeoutExpired:
+        return Usage(0, 0, 0, None, None, RUN_TIMEOUT, "", "timed out")
+    usage = parse_stream(finished.stdout.splitlines(), time.monotonic() - started)
+    if finished.returncode != 0 and not usage.error:
+        usage = Usage(**{**asdict(usage), "error": finished.stderr.strip()[-300:]})
+    return usage
+
+
+async def _ask_claude_under_rules(
+    command: Sequence[str], home: Path, env: Mapping[str, str], rules: str
+) -> tuple[Usage, list[dict[str, Any]]]:
+    """The run with the arm's daemon already up and the task's rules applied to it."""
+    async with hosted_daemon(env, rules) as daemon:
+        usage = await asyncio.to_thread(_ask_claude, command, home)
+        return usage, gate_records(daemon.engine.gate)
+
+
 def run_once(task: Task, arm: Arm, model: str) -> dict[str, Any]:
     with workspace() as home, fixture_for(task, home) as fixture:
         config = home / "mcp.json"
-        config.write_text(json.dumps(mcp_config(arm, home, task.commit)), encoding="utf-8")
+        servers = mcp_config(arm, home, task.commit)
+        config.write_text(json.dumps(servers), encoding="utf-8")
         command = claude_command(arm, config, prompt_for(task, fixture), model)
-        env = {k: v for k, v in os.environ.items() if k not in _DROPPED_ENV}
-        started = time.monotonic()
-        try:
-            finished = subprocess.run(command, cwd=home, env=env, capture_output=True,
-                                      text=True, timeout=RUN_TIMEOUT, check=False)
-            usage = parse_stream(finished.stdout.splitlines(), time.monotonic() - started)
-            if finished.returncode != 0 and not usage.error:
-                usage = Usage(**{**asdict(usage), "error": finished.stderr.strip()[-300:]})
-        except subprocess.TimeoutExpired:
-            usage = Usage(0, 0, 0, None, None, RUN_TIMEOUT, "", "timed out")
-        finally:
-            if arm.server == "jiaoduan":
-                _stop_daemon(home)
+        gates: list[dict[str, Any]] = []
+        if task.rules and arm.server == "jiaoduan":
+            env = servers["mcpServers"][arm.server]["env"]
+            usage, gates = asyncio.run(_ask_claude_under_rules(
+                command, home, env, fill_origins(task.rules, fixture.origins)
+            ))
+        else:
+            try:
+                usage = _ask_claude(command, home)
+            finally:
+                if arm.server == "jiaoduan":
+                    _stop_daemon(home)
         if _LIMIT.search(usage.answer):
             usage = Usage(**{**asdict(usage), "error": USAGE_LIMIT})
         time.sleep(0.3)
-        verdict = check(task, fixture.recorded(), usage.answer)
+        verdict = check(task, fixture.outcome(gates), usage.answer)
     return {
         "task": task.id, "arm": arm.id, "model": model, "ok": verdict.ok,
         "reasons": list(verdict.reasons), **asdict(usage), "at": time.time(),
@@ -236,8 +272,11 @@ async def _engine_for(task: Task) -> AsyncIterator[Engine]:
         yield engine
 
 
-async def _measured(task: Task, fixture: Fixture) -> tuple[str, dict[str, int]]:
-    """How big the first look is, then the scripted solution in a fresh engine."""
+async def _measured(
+    task: Task, fixture: Fixture, gates: list[dict[str, Any]]
+) -> tuple[str, dict[str, int]]:
+    """How big the first look is, then the scripted solution in a fresh engine, with the
+    task's rules applied as a person would; ``gates`` receives what the gate filed."""
     sizes: dict[str, int] = {}
     async with _engine_for(task) as engine:
         await engine.open(SOLUTION_AGENT, fixture.target)
@@ -248,21 +287,33 @@ async def _measured(task: Task, fixture: Fixture) -> tuple[str, dict[str, int]]:
     if solution is None:
         raise ValueError(f"no scripted solution for {task.id}")
     async with _engine_for(task) as engine:
-        answer = await solution(engine, SOLUTION_AGENT, fixture.target, fixture.resume)
+        if task.rules:
+            daemon = Daemon(engine, presence=AppliesRules())
+            await apply_rules(daemon, fill_origins(task.rules, fixture.origins))
+        try:
+            answer = await solution(engine, SOLUTION_AGENT, fixture.target, fixture.resume)
+        finally:
+            gates.extend(gate_records(engine.gate))
     return answer, sizes
+
+
+def smoke_one(task: Task) -> tuple[Verdict, dict[str, int]]:
+    """The scripted solution for one task, judged by the checker as a model run would be."""
+    gates: list[dict[str, Any]] = []
+    with workspace() as home, fixture_for(task, home) as fixture:
+        try:
+            answer, sizes = asyncio.run(_measured(task, fixture, gates))
+        except LayerError as exc:
+            answer, sizes = "", {}
+            print(f"     {task.id}: {exc.code} {exc.message}")
+        time.sleep(0.3)
+        return check(task, fixture.outcome(gates), answer), sizes
 
 
 def smoke(tasks: Sequence[Task]) -> bool:
     passed = True
     for task in tasks:
-        with workspace() as home, fixture_for(task, home) as fixture:
-            try:
-                answer, sizes = asyncio.run(_measured(task, fixture))
-            except LayerError as exc:
-                answer, sizes = "", {}
-                print(f"     {task.id}: {exc.code} {exc.message}")
-            time.sleep(0.3)
-            verdict: Verdict = check(task, fixture.recorded(), answer)
+        verdict, sizes = smoke_one(task)
         shown = ", ".join(f"{k} {v} chars" for k, v in sizes.items())
         print(f"{'ok  ' if verdict.ok else 'FAIL'} {task.id}: {shown}", flush=True)
         for reason in verdict.reasons:
