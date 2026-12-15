@@ -4,7 +4,7 @@ All notable changes to jiaoduan are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-14
 
 The first public release.
 
