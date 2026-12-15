@@ -142,6 +142,14 @@ def describe(api: AXApi, pid: int, element: Any, attrs: dict[str, Any]) -> RawNo
     )
 
 
+def _is_separator(ax_role: str, attrs: dict[str, Any]) -> bool:
+    """A menu's divider: an item with no title, nothing under it, and no way to press it."""
+    return (
+        ax_role == "AXMenuItem" and not _text(attrs.get("AXTitle"))
+        and attrs.get("AXEnabled") is False and not _children(ax_role, attrs)
+    )
+
+
 def is_menu_opener(ax_role: str, children: list[Any], in_menubar: bool) -> bool:
     """A menu bar title, or an item inside the menu bar that leads to a submenu."""
     if not in_menubar:
@@ -172,6 +180,8 @@ def read(
         attrs = api.attributes(element, FETCH)
         ax_role = _text(attrs.get("AXRole"))
         if not ax_role or ax_role in _SKIPPED:
+            continue
+        if in_menubar and _is_separator(ax_role, attrs):
             continue
         node = describe(api, pid, element, attrs)
         target.append(node)

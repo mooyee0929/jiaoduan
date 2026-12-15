@@ -152,7 +152,8 @@ def menubar() -> Element:
         return Element("AXMenuItem", ["AXPress"], AXTitle=title, **attributes)
 
     export = item("Export", AXChildren=[Element("AXMenu", AXChildren=[item("PDF")])])
-    file_menu = Element("AXMenu", AXChildren=[item("New Note"), export, item(
+    separator = Element("AXMenuItem", AXTitle="", AXEnabled=False)
+    file_menu = Element("AXMenu", AXChildren=[item("New Note"), export, separator, item(
         "Close", AXMenuItemCmdChar="W", AXMenuItemCmdModifiers=0)])
     return Element("AXMenuBar", AXChildren=[
         Element("AXMenuBarItem", ["AXPress"], AXTitle="Apple",
@@ -183,6 +184,8 @@ def test_an_open_menu_lists_its_items_and_its_submenus_stay_closed() -> None:
     nodes = axtree.read(FakeAX(), 7, [bar], open_menus=[file_title])
     assert names(nodes) == ["File", "New Note", "Export", "Close", "Edit"]
     assert State.EXPANDED in nodes[0].children[0].states
+    items = nodes[0].children[0].children[0].children
+    assert len(items) == 3, "the separator is left out, not shown as an unnamed item"
 
 
 def test_menus_outside_the_menu_bar_are_read_as_before() -> None:
@@ -298,7 +301,7 @@ def test_a_menu_item_that_closes_the_window_is_refused() -> None:
     api = AppAX(notes_app())
     backend, surface = mac_backend(api)
     file_title = api.root.attributes["AXMenuBar"].attributes["AXChildren"][1]
-    close = file_title.attributes["AXChildren"][0].attributes["AXChildren"][2]
+    close = file_title.attributes["AXChildren"][0].attributes["AXChildren"][3]
 
     with pytest.raises(LayerError) as caught:
         press(backend, surface, close)
