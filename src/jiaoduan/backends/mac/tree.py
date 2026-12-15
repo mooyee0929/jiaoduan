@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from jiaoduan.backends.mac.ax import AXApi
-from jiaoduan.model import RawNode, Role, State
+from jiaoduan.core.model import RawNode, Role, State
 
 FETCH = (
     "AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPlaceholderValue",

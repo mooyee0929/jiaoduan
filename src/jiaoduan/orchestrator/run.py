@@ -16,9 +16,9 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from jiaoduan import paths
-from jiaoduan.client import Client
-from jiaoduan.errors import LayerError
+from jiaoduan.core import paths
+from jiaoduan.core.errors import LayerError
+from jiaoduan.daemon.client import Client
 from jiaoduan.orchestrator.plan import AgentSpec, Plan, load_plan
 
 SERVER = "jiaoduan"
@@ -51,7 +51,7 @@ def mcp_config(agent: str) -> dict[str, object]:
     return {"mcpServers": {SERVER: {
         "type": "stdio",
         "command": sys.executable,
-        "args": ["-m", "jiaoduan.mcp_server"],
+        "args": ["-m", "jiaoduan.mcp"],
         "env": {"JIAODUAN_AGENT": agent, paths.HOME_ENV: str(paths.home())},
     }}}
 

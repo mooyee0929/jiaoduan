@@ -7,7 +7,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from jiaoduan.errors import INVALID_ARGS, LayerError
+from jiaoduan.core.errors import INVALID_ARGS, LayerError
 
 _NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 

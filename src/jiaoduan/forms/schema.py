@@ -7,9 +7,9 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
-from jiaoduan import prune
-from jiaoduan.errors import STALE_REF, LayerError
-from jiaoduan.model import (
+from jiaoduan.core import prune
+from jiaoduan.core.errors import STALE_REF, LayerError
+from jiaoduan.core.model import (
     Action,
     Delivery,
     Evidence,
@@ -23,8 +23,8 @@ from jiaoduan.model import (
 )
 
 if TYPE_CHECKING:
+    from jiaoduan.core.model import Backend
     from jiaoduan.engine import Engine
-    from jiaoduan.model import Backend
 
 _MAX_GROUP = 6
 _MAX_CHOICES = 40

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from jiaoduan.errors import LayerError
+from jiaoduan.core.errors import LayerError
 from jiaoduan.orchestrator import run as orchestration
 from jiaoduan.orchestrator.plan import parse_plan
 from jiaoduan.orchestrator.run import (

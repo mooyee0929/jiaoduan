@@ -32,9 +32,9 @@ from bench.fixtures.mac.launch import fixture_app
 from bench.solutions import AGENT as SOLUTION_AGENT
 from bench.solutions import SOLUTIONS
 from jiaoduan.adapters.registry import AdapterRegistry
+from jiaoduan.core.errors import LayerError
+from jiaoduan.core.gate import Gate, Policy
 from jiaoduan.engine import Engine
-from jiaoduan.errors import LayerError
-from jiaoduan.gate import Gate, Policy
 
 ARMS = Path(__file__).parent / "arms.toml"
 RESULTS = Path(__file__).parent / "results"

@@ -7,8 +7,8 @@ from typing import Any
 import pytest
 
 from jiaoduan.backends.web.backend import WebBackend, WebOptions
-from jiaoduan.daemon import web_options
-from jiaoduan.gate import POLICY_ENV
+from jiaoduan.core.gate import POLICY_ENV
+from jiaoduan.daemon.server import web_options
 
 
 @pytest.mark.parametrize(

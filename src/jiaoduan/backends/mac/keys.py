@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from jiaoduan.errors import INVALID_ARGS, LayerError
+from jiaoduan.core.errors import INVALID_ARGS, LayerError
 
 _FLAGS = {
     "cmd": 1 << 20, "command": 1 << 20, "meta": 1 << 20, "shift": 1 << 17,

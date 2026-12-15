@@ -11,9 +11,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from jiaoduan import prune, render
 from jiaoduan.backends.web.backend import WebBackend, WebOptions
-from jiaoduan.refs import RefTable
+from jiaoduan.core import prune, render
+from jiaoduan.core.refs import RefTable
 
 URLS = [
     "https://en.wikipedia.org/wiki/Accessibility",

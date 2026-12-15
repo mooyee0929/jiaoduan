@@ -8,9 +8,9 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from jiaoduan import paths
 from jiaoduan.adapters.schema import Adapter, AdapterInvalid, load
-from jiaoduan.model import Surface
+from jiaoduan.core import paths
+from jiaoduan.core.model import Surface
 
 log = logging.getLogger(__name__)
 

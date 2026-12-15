@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from jiaoduan.errors import BACKEND_UNAVAILABLE, INVALID_ARGS, LayerError
-from jiaoduan.paths import secrets_file_path, secrets_index_path
+from jiaoduan.core.errors import BACKEND_UNAVAILABLE, INVALID_ARGS, LayerError
+from jiaoduan.core.paths import secrets_file_path, secrets_index_path
 
 SERVICE = "jiaoduan"
 TEXT = "text"

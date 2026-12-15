@@ -32,9 +32,9 @@ from bench.fixtures.mac.launch import fixture_app
 from bench.solutions import SOLUTIONS
 from jiaoduan.adapters.registry import AdapterRegistry
 from jiaoduan.backends.web.backend import WebBackend, WebOptions
+from jiaoduan.core.errors import LayerError
+from jiaoduan.core.gate import Gate, Policy
 from jiaoduan.engine import Engine
-from jiaoduan.errors import LayerError
-from jiaoduan.gate import Gate, Policy
 
 TASKS = ("contact-send", "application-fill", "checkout-wizard", "mac-fill")
 RESUME = b"%PDF-1.4\n% benchmark resume\n"

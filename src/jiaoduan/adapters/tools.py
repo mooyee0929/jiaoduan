@@ -9,8 +9,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from jiaoduan.adapters.schema import AdapterInvalid, load
-from jiaoduan.errors import INVALID_ARGS, LayerError
-from jiaoduan.trace import SCHEMA
+from jiaoduan.core.errors import INVALID_ARGS, LayerError
+from jiaoduan.core.trace import SCHEMA
 
 _SLUG = re.compile(r"[^a-z0-9]+")
 

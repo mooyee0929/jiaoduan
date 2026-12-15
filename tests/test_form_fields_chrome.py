@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
+from jiaoduan.core.model import SurfaceId
 from jiaoduan.engine import Engine
-from jiaoduan.model import SurfaceId
 from tests.web_harness import engine_with_chrome, pages_server, run
 
 pytestmark = pytest.mark.chrome

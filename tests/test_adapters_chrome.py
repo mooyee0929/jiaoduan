@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from bench.fixture_server import serve
-from jiaoduan.errors import LayerError
-from jiaoduan.gate import Policy
+from jiaoduan.core.errors import LayerError
+from jiaoduan.core.gate import Policy
 from tests.web_harness import engine_with_chrome, run
 
 pytestmark = pytest.mark.chrome

@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import pytest
 
-from jiaoduan import prune
-from jiaoduan.diff import diff
-from jiaoduan.errors import LayerError
-from jiaoduan.expect import Scene, check
-from jiaoduan.gate import Gate, Policy, commit_reason
-from jiaoduan.model import (
+from jiaoduan.core import prune
+from jiaoduan.core.diff import diff
+from jiaoduan.core.errors import LayerError
+from jiaoduan.core.expect import Scene, check
+from jiaoduan.core.gate import Gate, Policy, commit_reason
+from jiaoduan.core.model import (
     CommitFacts,
     Evidence,
     Node,
@@ -19,8 +19,8 @@ from jiaoduan.model import (
     State,
     SurfaceId,
 )
-from jiaoduan.refs import RefTable, normalize_ref
-from jiaoduan.render import quote
+from jiaoduan.core.refs import RefTable, normalize_ref
+from jiaoduan.core.render import quote
 from tests.fakes import button, form, text, textbox
 
 S = SurfaceId("fake:1")

@@ -9,7 +9,7 @@ import hmac
 import struct
 import time
 
-from jiaoduan.errors import INVALID_ARGS, LayerError
+from jiaoduan.core.errors import INVALID_ARGS, LayerError
 
 
 def decode_seed(seed: str) -> bytes:

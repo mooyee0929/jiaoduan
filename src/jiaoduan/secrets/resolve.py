@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
-from jiaoduan.errors import SECRET_REFUSED, LayerError
+from jiaoduan.core.errors import SECRET_REFUSED, LayerError
 from jiaoduan.secrets.mask import Masker
 from jiaoduan.secrets.store import TOTP, Secret, SecretStore
 from jiaoduan.secrets.totp import totp

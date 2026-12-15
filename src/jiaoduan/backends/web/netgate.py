@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from jiaoduan.backends.web.cdp import CdpDisconnected, CdpError, CdpTimeout, Session
-from jiaoduan.gate import Policy
+from jiaoduan.core.gate import Policy
 from jiaoduan.secrets.resolve import origin_of
 
 log = logging.getLogger(__name__)

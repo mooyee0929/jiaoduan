@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from jiaoduan.client import Client
-from jiaoduan.mcp_server import build_server
+from jiaoduan.daemon.client import Client
+from jiaoduan.mcp.server import build_server
 
 
 def tools() -> dict[str, Any]:
@@ -33,7 +33,7 @@ def test_request_approval_asks_the_person_rather_than_approving() -> None:
 
 
 def test_act_offers_every_engine_action() -> None:
-    from jiaoduan.model import ActionKind
+    from jiaoduan.core.model import ActionKind
 
     schema = tools()["act"].input_schema["properties"]["action"]
     offered = set(schema.get("enum") or [option["const"] for option in schema["anyOf"]])

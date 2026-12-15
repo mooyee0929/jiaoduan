@@ -6,10 +6,10 @@ import re
 
 import pytest
 
+from jiaoduan.core.errors import LayerError
+from jiaoduan.core.gate import Policy
+from jiaoduan.core.model import Action, ActionKind, SurfaceId
 from jiaoduan.engine import Engine
-from jiaoduan.errors import LayerError
-from jiaoduan.gate import Policy
-from jiaoduan.model import Action, ActionKind, SurfaceId
 from tests.web_harness import engine_with_chrome, pages_server, run
 
 pytestmark = pytest.mark.chrome
@@ -229,7 +229,7 @@ def test_a_get_filter_form_is_not_a_commit() -> None:
 
 
 def engine_surface(text: str):  # type: ignore[no-untyped-def]
-    from jiaoduan.model import SurfaceId
+    from jiaoduan.core.model import SurfaceId
 
     return SurfaceId(text.split()[0])
 

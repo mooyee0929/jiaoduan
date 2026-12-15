@@ -30,7 +30,7 @@ from jiaoduan.backends.mac.ax import (
     SystemAX,
 )
 from jiaoduan.backends.mac.tree import MacHandle
-from jiaoduan.errors import (
+from jiaoduan.core.errors import (
     INVALID_ARGS,
     NO_SURFACE,
     NOT_ACTIONABLE,
@@ -39,7 +39,7 @@ from jiaoduan.errors import (
     STALE_REF,
     LayerError,
 )
-from jiaoduan.model import (
+from jiaoduan.core.model import (
     Action,
     ActionKind,
     CommitFacts,
@@ -215,7 +215,7 @@ class MacBackend:
         raise LayerError(NOT_SUPPORTED, "the layer never quits a person's app; release it instead")
 
     def form_support(self) -> FormSupport:
-        from jiaoduan.forms.drivers.mac import MacForms
+        from jiaoduan.backends.mac.forms import MacForms
 
         if self._forms is None:
             self._forms = MacForms(self)

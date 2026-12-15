@@ -10,8 +10,8 @@ import pytest
 from jiaoduan.backends.mac import apps, keys
 from jiaoduan.backends.mac import tree as axtree
 from jiaoduan.backends.mac.ax import AX_SUCCESS
-from jiaoduan.errors import LayerError
-from jiaoduan.model import Role, State
+from jiaoduan.core.errors import LayerError
+from jiaoduan.core.model import Role, State
 
 
 class Element:

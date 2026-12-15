@@ -49,8 +49,8 @@ dev = [
 
 [project.scripts]
 jiaoduan = "jiaoduan.cli:main"
-jiaoduan-mcp = "jiaoduan.mcp_server:main"
-jiaoduand = "jiaoduan.daemon:main"
+jiaoduan-mcp = "jiaoduan.mcp.server:main"
+jiaoduand = "jiaoduan.daemon.server:main"
 
 [build-system]
 requires = ["hatchling"]

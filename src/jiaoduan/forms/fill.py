@@ -8,7 +8,9 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from jiaoduan.errors import AMBIGUOUS, INVALID_ARGS, NOT_ACTIONABLE, STALE_REF, LayerError
+from jiaoduan.core.errors import AMBIGUOUS, INVALID_ARGS, NOT_ACTIONABLE, STALE_REF, LayerError
+from jiaoduan.core.model import Evidence, Locator
+from jiaoduan.core.render import one_line, quote
 from jiaoduan.forms.schema import (
     DriverContext,
     Field,
@@ -20,8 +22,6 @@ from jiaoduan.forms.schema import (
     same_text,
     same_value,
 )
-from jiaoduan.model import Evidence, Locator
-from jiaoduan.render import one_line, quote
 
 _MAX_SHOWN_OPTIONS = 8
 LINGER_SECONDS = 0.8

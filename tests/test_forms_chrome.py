@@ -15,9 +15,9 @@ from typing import Any
 import pytest
 
 from bench.fixture_server import serve
+from jiaoduan.core.errors import LayerError
+from jiaoduan.core.model import SurfaceId
 from jiaoduan.engine import Engine
-from jiaoduan.errors import LayerError
-from jiaoduan.model import SurfaceId
 from tests.web_harness import engine_with_chrome, run
 
 pytestmark = pytest.mark.chrome

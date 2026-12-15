@@ -9,22 +9,15 @@ from typing import TypeVar
 
 import pytest
 
+from jiaoduan.backends.web.forms import DateDriver, RangeDriver, RichtextDriver
 from jiaoduan.backends.web.netgate import NetGate
 from jiaoduan.backends.web.settle import SettleTracker
-from jiaoduan.cli import _parser
-from jiaoduan.daemon import Daemon
-from jiaoduan.diff import Effect
-from jiaoduan.direct.dom import parse_html
-from jiaoduan.direct.extract import extract_document
-from jiaoduan.direct.read import needs_browser
-from jiaoduan.engine import Engine
-from jiaoduan.errors import SECRET_REFUSED, LayerError
-from jiaoduan.expect import Scene, check
-from jiaoduan.extract.render import format_extraction
-from jiaoduan.forms.drivers.web import DateDriver, RangeDriver, RichtextDriver
-from jiaoduan.forms.schema import Probe
-from jiaoduan.gate import Gate, Policy
-from jiaoduan.model import (
+from jiaoduan.cli.commands import _parser
+from jiaoduan.core.diff import Effect
+from jiaoduan.core.errors import SECRET_REFUSED, LayerError
+from jiaoduan.core.expect import Scene, check
+from jiaoduan.core.gate import Gate, Policy
+from jiaoduan.core.model import (
     Action,
     ActionKind,
     Delivery,
@@ -38,7 +31,14 @@ from jiaoduan.model import (
     Surface,
     SurfaceId,
 )
-from jiaoduan.render import action_text
+from jiaoduan.core.render import action_text
+from jiaoduan.daemon.server import Daemon
+from jiaoduan.engine import Engine
+from jiaoduan.forms.schema import Probe
+from jiaoduan.reading.direct.dom import parse_html
+from jiaoduan.reading.direct.extract import extract_document
+from jiaoduan.reading.direct.read import needs_browser
+from jiaoduan.reading.extract.render import format_extraction
 from jiaoduan.secrets import (
     TEXT,
     TOTP,
@@ -226,7 +226,7 @@ def test_netgate_policy_decisions() -> None:
 
 
 def test_extra_form_drivers_and_cli_parsing() -> None:
-    from jiaoduan.model import Locator
+    from jiaoduan.core.model import Locator
 
     node = Node(
         handle=1, role=Role.TEXTBOX, native_role="input", name="Start", value="",

@@ -18,9 +18,9 @@ from typing import Any
 import pytest
 
 from jiaoduan.adapters.registry import AdapterRegistry
+from jiaoduan.core.errors import LayerError
+from jiaoduan.core.gate import Gate, Policy
 from jiaoduan.engine import Engine
-from jiaoduan.errors import LayerError
-from jiaoduan.gate import Gate, Policy
 
 pytestmark = pytest.mark.mac
 _START_WAIT = 10.0

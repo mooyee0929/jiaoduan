@@ -9,8 +9,8 @@ import pytest
 from jiaoduan.backends.web.backend import WebBackend, WebOptions
 from jiaoduan.backends.web.cdp import CdpError
 from jiaoduan.backends.web.tree import WebHandle
-from jiaoduan.errors import STALE_REF, LayerError
-from jiaoduan.model import SurfaceId
+from jiaoduan.core.errors import STALE_REF, LayerError
+from jiaoduan.core.model import SurfaceId
 
 
 class _Session:

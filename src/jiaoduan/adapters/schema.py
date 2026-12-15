@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from jiaoduan.errors import INVALID_ARGS, LayerError
+from jiaoduan.core.errors import INVALID_ARGS, LayerError
 
 STEP_KINDS = ("goto", "fill", "press", "wait", "read", "expect")
 PARAM_TYPES: dict[str, type | tuple[type, ...]] = {
