@@ -101,12 +101,15 @@ def bring_into_view(
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     now_front: Callable[[], str | None] = frontmost_bundle,
     sleep: Callable[[float], None] = time.sleep,
+    *,
+    launched: bool = False,
 ) -> str | None:
     """Put an app's windows on screen, then give the keyboard back to ``front``.
 
-    An app still launching takes the front again once it finishes, after the keyboard was
-    handed back, so the front is watched for a moment and handed back again if it does.
-    Returns why it could not be shown, or None once it is.
+    An app that was ``launched`` just now takes the front again once it finishes, after the
+    keyboard was handed back, so the front is watched for a moment and handed back once more
+    if it does. The watch ends early when that happened or when the person moved on to
+    another app. Returns why it could not be shown, or None once it is.
     """
     if app.bundle_id and app.bundle_id == front:
         return None
@@ -118,12 +121,18 @@ def bring_into_view(
         return None
     hand_back = ["open", "-b", front]
     run(hand_back, capture_output=True, text=True, check=False)
+    if not launched or not app.bundle_id:
+        return None
     waited = 0.0
     while waited < _HAND_BACK_WATCH:
         sleep(_HAND_BACK_POLL)
         waited += _HAND_BACK_POLL
-        if app.bundle_id and now_front() == app.bundle_id:
+        current = now_front()
+        if current == app.bundle_id:
             run(hand_back, capture_output=True, text=True, check=False)
+            return None
+        if current is not None and current != front:
+            return None
     return None
 
 

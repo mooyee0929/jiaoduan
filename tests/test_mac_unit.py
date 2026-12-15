@@ -180,11 +180,40 @@ def test_showing_an_app_hands_the_keyboard_back() -> None:
 
 def test_an_app_that_takes_the_front_after_launching_is_handed_back_again() -> None:
     opens = Opens()
-    fronts = iter(["com.apple.calculator"] + ["com.apple.Terminal"] * 100)
+    fronts = iter(["com.apple.Terminal", "com.apple.calculator"] + ["com.apple.Terminal"] * 100)
+    sleeps: list[float] = []
     apps.bring_into_view(
-        CALC, "com.apple.Terminal", run=opens, now_front=lambda: next(fronts), sleep=_no_wait,
+        CALC, "com.apple.Terminal", run=opens, now_front=lambda: next(fronts),
+        sleep=sleeps.append, launched=True,
     )
     assert opens.commands.count(["open", "-b", "com.apple.Terminal"]) == 2
+    assert len(sleeps) == 2
+
+
+def test_an_app_that_was_already_running_is_not_watched() -> None:
+    opens = Opens()
+    sleeps: list[float] = []
+
+    def never_asked() -> str | None:
+        raise AssertionError("the front was polled for an app that was already running")
+
+    apps.bring_into_view(
+        CALC, "com.apple.Terminal", run=opens, now_front=never_asked, sleep=sleeps.append,
+    )
+    assert sleeps == []
+    assert opens.commands.count(["open", "-b", "com.apple.Terminal"]) == 1
+
+
+def test_the_watch_ends_when_the_person_moves_to_another_app() -> None:
+    opens = Opens()
+    fronts = iter(["com.apple.Safari"] + ["com.apple.calculator"] * 100)
+    sleeps: list[float] = []
+    apps.bring_into_view(
+        CALC, "com.apple.Terminal", run=opens, now_front=lambda: next(fronts),
+        sleep=sleeps.append, launched=True,
+    )
+    assert len(sleeps) == 1
+    assert opens.commands.count(["open", "-b", "com.apple.Terminal"]) == 1
 
 
 def test_an_app_already_in_front_is_left_alone() -> None:

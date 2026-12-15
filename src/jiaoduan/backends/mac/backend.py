@@ -12,6 +12,7 @@ import logging
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from jiaoduan.backends.focus import frontmost_bundle
@@ -159,20 +160,23 @@ class MacBackend:
         return [await self.describe(s) for s in self._surfaces]
 
     async def open(self, target: str, *, guard: bool = True) -> Surface:
-        app = await self._find_or_launch(target)
+        app, launched = await self._find_or_launch(target)
         surface = SurfaceId(f"mac:{app.pid}")
         self._surfaces[surface] = app
         if self._show:
             front = await asyncio.to_thread(frontmost_bundle)
-            failed = await asyncio.to_thread(applist.bring_into_view, app, front)
+            failed = await asyncio.to_thread(
+                partial(applist.bring_into_view, app, front, launched=launched)
+            )
             if failed is not None:
                 log.warning("could not show %s: %s", app.name, failed)
         await self._wake(app)
         return await self.describe(surface)
 
-    async def _find_or_launch(self, target: str) -> applist.RunningApp:
+    async def _find_or_launch(self, target: str) -> tuple[applist.RunningApp, bool]:
+        """The app ``target`` names, and whether it had to be launched for it."""
         try:
-            return applist.find_app(target, await asyncio.to_thread(applist.running_apps))
+            return applist.find_app(target, await asyncio.to_thread(applist.running_apps)), False
         except LayerError as exc:
             if exc.code != "NOT_FOUND" or target.startswith("pid:"):
                 raise
@@ -181,9 +185,10 @@ class MacBackend:
         while time.monotonic() < deadline:
             await asyncio.sleep(0.25)
             try:
-                return applist.find_app(target, await asyncio.to_thread(applist.running_apps))
+                found = applist.find_app(target, await asyncio.to_thread(applist.running_apps))
             except LayerError:
                 continue
+            return found, True
         raise LayerError(NOT_ACTIONABLE, f"{target} did not start within {_LAUNCH_WAIT:g}s")
 
     async def _wake(self, app: applist.RunningApp) -> None:
