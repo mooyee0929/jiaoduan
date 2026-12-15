@@ -100,6 +100,9 @@ class Gate:
         self._requests: dict[str, GateRequest] = {}
         self._next = 1
 
+    def trusted(self) -> frozenset[str]:
+        return self.rules.trusted(self._clock())
+
     def require(
         self,
         *,

@@ -6,7 +6,8 @@ tell a commit apart from one the agent was steered into:
 - ``read``: the agent has read a source that is neither trusted nor the commit's destination.
   This lasts for the whole session, so evicting text from the index never makes an agent clean.
 - ``copied``: a run of ``WINDOW`` normalised characters in what the agent typed also appears in
-  text it read from some source. Only verbatim copies are caught; rewritten text is not.
+  text it read from a source other than the destination. Only verbatim copies are caught;
+  rewritten text is not.
 
 Typed values stay in this object's memory until the surface commits or is released. They are
 never logged, and ``repr`` shows counts only. Secret and TOTP placeholders are cut out before
@@ -176,7 +177,11 @@ class Provenance:
         typed: set[bytes] = set()
         for segment in self._pending.get((agent, surface), ()):
             typed.update(_windows(segment))
+        destination = where.casefold()
         copied = tuple(
-            o for o in state.seen if o in state.index and not typed.isdisjoint(state.index[o])
+            o for o in state.seen
+            if o.casefold() != destination
+            and o in state.index
+            and not typed.isdisjoint(state.index[o])
         )
         return Taint(read, copied, tuple(o for o in copied if untrusted(o)))

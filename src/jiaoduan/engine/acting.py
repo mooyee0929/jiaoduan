@@ -244,7 +244,7 @@ def require_commit(
 ) -> None:
     """The gate, told where the commit goes and what the agent read and typed before it."""
     where = where_of(info.kind, info.location)
-    trusted = engine.gate.rules.trusted(time.time())
+    trusted = engine.gate.trusted()
     engine.gate.require(
         agent=agent, surface=surface, ref=ref, action=action, what=what, token=token,
         where=where, label=label, taint=engine.provenance.taint(agent, surface, where, trusted),

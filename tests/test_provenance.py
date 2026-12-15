@@ -140,9 +140,10 @@ def test_the_destination_is_never_untrusted() -> None:
     prov.typed("a", S, PAYLOAD)
     taint = prov.taint("a", S, FORM, NONE)
     assert taint.read == ()
-    assert taint.copied == (FORM,)
+    assert taint.copied == ()
     assert taint.untrusted_copied == ()
     assert taint.clean
+    assert taint.notes() == ()
 
 
 def test_destination_comparison_ignores_case() -> None:

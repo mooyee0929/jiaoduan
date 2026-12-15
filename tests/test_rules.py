@@ -500,3 +500,10 @@ def test_without_rules_the_gate_files_as_before() -> None:
     error = gated(lambda: press(gate))
     assert error.message == "gate=g1 waits for a person: button Submit"
     assert gate.pending()[0].notes == ()
+
+
+def test_gate_trusted_reads_the_gate_clock() -> None:
+    made = setup()
+    assert made.gate.trusted() == frozenset({"https://docs.example.com", "app:Notes"})
+    made.clock.now += 25 * 3600
+    assert made.gate.trusted() == frozenset()
