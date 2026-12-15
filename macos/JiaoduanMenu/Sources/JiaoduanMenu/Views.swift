@@ -13,15 +13,82 @@ struct MenuPopoverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             headerSection
+            if !state.setupDone || state.cliPath == nil {
+                setupBanner
+            }
             if let err = state.lastError {
                 ErrorBanner(message: err)
             }
             gatesSection
             surfacesSection
+            activitySection
             actionsFooter
         }
         .padding(12)
         .frame(width: 360)
+        .onAppear { state.beginPreviews() }
+        .onDisappear { state.endPreviews() }
+    }
+
+    private func open(_ id: String) {
+        openWindow(id: id)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private var setupBanner: some View {
+        Button {
+            open("setup")
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.gold)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(state.cliPath == nil ? "Install jiaoduan to begin" : "Finish setting up")
+                        .font(.callout.weight(.semibold))
+                    Text("A few steps, once: connect your AI apps and try it.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.gold)
+            }
+            .padding(10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .card(fill: Theme.goldSoft, line: Theme.goldLine)
+    }
+
+    @ViewBuilder
+    private var activitySection: some View {
+        let recent = Array(state.activity.suffix(4).reversed())
+        if !recent.isEmpty {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    SectionTitle(text: "Latest steps")
+                    Spacer()
+                    Button("All") {
+                        state.liveSurface = nil
+                        open("live")
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.jade)
+                }
+                VStack(spacing: 0) {
+                    ForEach(Array(recent.enumerated()), id: \.element.id) { index, entry in
+                        if index > 0 { Divider().padding(.leading, 34) }
+                        ActivityRow(entry: entry)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                    }
+                }
+                .card()
+            }
+        }
     }
 
     private var headerSection: some View {
@@ -177,37 +244,51 @@ struct MenuPopoverView: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(surfaces.enumerated()), id: \.element.id) { index, surface in
-                        if index > 0 { Divider().padding(.leading, 38) }
-                        HStack(spacing: 10) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Theme.jadeSoft)
-                                Image(systemName: surface.kind == "mac" ? "macwindow" : "globe")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Theme.jade)
+                        if index > 0 { Divider().padding(.leading, 82) }
+                        Button {
+                            state.liveSurface = surface.id
+                            open("live")
+                        } label: {
+                            HStack(spacing: 10) {
+                                if surface.kind == "web" {
+                                    TabPreview(
+                                        image: state.previews[surface.id], note: nil, corner: 5
+                                    )
+                                    .frame(width: 64, height: 40)
+                                } else {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .fill(Theme.jadeSoft)
+                                        Image(systemName: "macwindow")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(Theme.jade)
+                                    }
+                                    .frame(width: 64, height: 40)
+                                }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(surface.title.isEmpty ? surface.id : surface.title)
+                                        .font(.caption.weight(.medium))
+                                        .lineLimit(1)
+                                    Text(surface.location)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                if let owner = surface.owner {
+                                    Text(owner)
+                                        .font(.caption2.monospaced().weight(.medium))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .foregroundStyle(Theme.jade)
+                                        .background(Theme.jadeSoft, in: Capsule())
+                                }
                             }
-                            .frame(width: 22, height: 22)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(surface.title.isEmpty ? surface.id : surface.title)
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(1)
-                                Text(surface.location)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 4)
-                            if let owner = surface.owner {
-                                Text(owner)
-                                    .font(.caption2.monospaced().weight(.medium))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .foregroundStyle(Theme.jade)
-                                    .background(Theme.jadeSoft, in: Capsule())
-                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
+                        .buttonStyle(.plain)
                     }
                 }
                 .card()
@@ -219,21 +300,24 @@ struct MenuPopoverView: View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 Button {
-                    openWindow(id: "login-window")
-                    NSApp.activate(ignoringOtherApps: true)
+                    state.liveSurface = nil
+                    open("live")
+                } label: {
+                    Tile(symbol: "eye", title: "Watch")
+                }
+                Button {
+                    open("login-window")
                 } label: {
                     Tile(symbol: "person.badge.key", title: "Sign In")
                 }
                 Button {
-                    openWindow(id: "secrets-window")
-                    NSApp.activate(ignoringOtherApps: true)
+                    open("secrets-window")
                 } label: {
                     Tile(symbol: "key.horizontal", title: "Secrets")
                 }
                 Button {
                     Task { await state.loadDoctor() }
-                    openWindow(id: "doctor-window")
-                    NSApp.activate(ignoringOtherApps: true)
+                    open("doctor-window")
                 } label: {
                     Tile(symbol: "stethoscope", title: "Check")
                 }
@@ -244,6 +328,10 @@ struct MenuPopoverView: View {
                 Text(state.snapshot.map { "v\($0.version)" } ?? "")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
+                Button("Setup guide") { open("setup") }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Button("Quit JiaoduanMenu") {
                     NSApplication.shared.terminate(nil)

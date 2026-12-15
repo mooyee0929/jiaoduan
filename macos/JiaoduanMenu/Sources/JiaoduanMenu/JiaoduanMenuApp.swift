@@ -15,13 +15,6 @@ struct JiaoduanMenuApp: App {
     var body: some Scene {
         MenuBarExtra {
             MenuPopoverView(state: state)
-                .task {
-                    state.onNewPendingGate = {
-                        openWindow(id: "gate-approval")
-                        NSApp.activate(ignoringOtherApps: true)
-                    }
-                    state.startPolling()
-                }
         } label: {
             let pendingCount = state.snapshot?.gates.count ?? 0
             HStack(spacing: 4) {
@@ -30,8 +23,31 @@ struct JiaoduanMenuApp: App {
                     Text("\(pendingCount)")
                 }
             }
+            // The menu bar icon exists from launch, unlike the menu, so polling starts here:
+            // a gate can then bring up its window before anyone opens the menu.
+            .task {
+                state.onNewPendingGate = {
+                    openWindow(id: "gate-approval")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                state.startPolling()
+                if !state.setupDone {
+                    openWindow(id: "setup")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+            }
         }
         .menuBarExtraStyle(.window)
+
+        Window("Set Up jiaoduan", id: "setup") {
+            SetupWindow(state: state)
+        }
+        .windowResizability(.contentSize)
+
+        Window("Watch Agents", id: "live") {
+            LiveWindow(state: state)
+        }
+        .windowResizability(.contentSize)
 
         Window("Commit Gate Approval", id: "gate-approval") {
             GateApprovalWindow(state: state)

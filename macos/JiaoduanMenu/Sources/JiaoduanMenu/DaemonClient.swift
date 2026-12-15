@@ -39,6 +39,15 @@ private struct GateIdArgs: Encodable {
     let id: String
 }
 
+private struct SinceArgs: Encodable {
+    let since: Int
+}
+
+private struct PreviewArgs: Encodable {
+    let surface: String
+    let width: Int
+}
+
 private struct RPCResponse: Decodable {
     let id: Int?
     let ok: Bool
@@ -91,7 +100,27 @@ struct DaemonClient: Sendable {
         guard let data = raw.data(using: .utf8) else {
             throw DaemonClientError.protocolError("invalid UTF-8 snapshot")
         }
-        return try JSONDecoder().decode(OperatorSnapshot.self, from: data)
+        return try Self.decoder.decode(OperatorSnapshot.self, from: data)
+    }
+
+    static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
+    }()
+
+    func fetchActivity(since: Int) throws -> ActivityPage {
+        let raw = try callOperator(op: "activity", args: SinceArgs(since: since))
+        return try Self.decoder.decode(ActivityPage.self, from: Data(raw.utf8))
+    }
+
+    /// A JPEG of what the tab shows now; the daemon sends it base64-encoded.
+    func fetchPreview(surface: String, width: Int) throws -> Data {
+        let raw = try callOperator(op: "preview", args: PreviewArgs(surface: surface, width: width))
+        guard let data = Data(base64Encoded: raw) else {
+            throw DaemonClientError.protocolError("preview was not base64")
+        }
+        return data
     }
 
     /// Waits while jiaoduand shows the Touch ID / password sheet to the person.

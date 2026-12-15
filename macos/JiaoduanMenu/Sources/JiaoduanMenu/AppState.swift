@@ -17,6 +17,28 @@ final class AppState: ObservableObject {
     @Published var doctorRawError: String?
     @Published var activeGateForDialog: GateItem?
 
+    // What agents did, and what their tabs look like now.
+    @Published var activity: [ActivityEntry] = []
+    @Published var activityError: String?
+    @Published var previews: [String: NSImage] = [:]
+    @Published var previewErrors: [String: String] = [:]
+    /// The tab the live view shows; nil means the newest.
+    @Published var liveSurface: String?
+    private var activitySeq: Int?
+    private var previewViewers = 0
+    private var previewTask: Task<Void, Never>?
+
+    // First-run setup.
+    @Published var cliPath: String? = DaemonClient.findCLI(named: "jiaoduan")
+    @Published var clients: [ClientSetup]?
+    @Published var setupError: String?
+    @Published var showBrowserSetting: Bool?
+    @Published var setupDone: Bool = UserDefaults.standard.bool(forKey: "setupDone") {
+        didSet { UserDefaults.standard.set(setupDone, forKey: "setupDone") }
+    }
+    static let samplePrompt =
+        "Use jiaoduan to open https://news.ycombinator.com and tell me the top three stories."
+
     private let client = DaemonClient()
     private var pollTask: Task<Void, Never>?
     private var seenGateIDs: Set<String> = []
@@ -46,6 +68,7 @@ final class AppState: ObservableObject {
             self.snapshot = snap
             self.daemonOnline = true
             self.statusNote = "Running · PID \(snap.pid) · policy: \(snap.policy)"
+            await refreshActivity()
 
             let currentIDs = Set(snap.gates.map(\.id))
             let newGates = snap.gates.filter { !seenGateIDs.contains($0.id) }
@@ -65,7 +88,142 @@ final class AppState: ObservableObject {
             self.seenGateIDs = []
             self.activeGateForDialog = nil
             self.statusNote = "Offline (starts on demand)"
+            self.activitySeq = nil
+            self.previews = [:]
         }
+    }
+
+    // MARK: Activity and previews
+
+    private func refreshActivity() async {
+        let since = activitySeq ?? 0
+        do {
+            let page = try await Task.detached(priority: .utility) { [client] in
+                try client.fetchActivity(since: since)
+            }.value
+            if let known = activitySeq, page.seq < known {
+                // A new daemon counts from zero again.
+                activitySeq = nil
+                activity = []
+                return
+            }
+            activity = Array((activity + page.entries).suffix(200))
+            activitySeq = page.seq
+            activityError = nil
+        } catch {
+            activityError = error.localizedDescription
+        }
+    }
+
+    /// Views showing tab previews call this on appear, and `endPreviews` on disappear.
+    func beginPreviews() {
+        previewViewers += 1
+        guard previewTask == nil else { return }
+        previewTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshPreviews()
+                try? await Task.sleep(for: .milliseconds(2500))
+            }
+        }
+    }
+
+    func endPreviews() {
+        previewViewers = max(0, previewViewers - 1)
+        if previewViewers == 0 {
+            previewTask?.cancel()
+            previewTask = nil
+        }
+    }
+
+    private func refreshPreviews() async {
+        let tabs = (snapshot?.surfaces ?? []).filter { $0.kind == "web" }.map(\.id)
+        for id in tabs {
+            do {
+                let data = try await Task.detached(priority: .utility) { [client] in
+                    try client.fetchPreview(surface: id, width: 640)
+                }.value
+                if let image = NSImage(data: data) {
+                    previews[id] = image
+                    previewErrors[id] = nil
+                }
+            } catch {
+                previewErrors[id] = error.localizedDescription
+            }
+        }
+        for gone in Set(previews.keys).subtracting(tabs) {
+            previews[gone] = nil
+        }
+    }
+
+    // MARK: Setup
+
+    func recheckCLI() {
+        cliPath = DaemonClient.findCLI(named: "jiaoduan")
+    }
+
+    /// The AI apps on this Mac and whether jiaoduan is set up in them; changes nothing.
+    func loadClients() async {
+        await runInit(arguments: ["init", "--dry-run", "--json"])
+    }
+
+    func connectClients() async {
+        await runInit(arguments: ["init", "--json"])
+    }
+
+    private func runInit(arguments: [String]) async {
+        guard let cli = cliPath else {
+            setupError = DaemonClientError.cliNotFound.localizedDescription
+            return
+        }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let out = try await runProcess(executable: cli, arguments: arguments)
+            clients = try JSONDecoder().decode([ClientSetup].self, from: Data(out.utf8))
+            setupError = nil
+        } catch {
+            setupError = error.localizedDescription
+        }
+    }
+
+    func loadSettings() async {
+        guard let cli = cliPath else { return }
+        do {
+            let out = try await runProcess(executable: cli, arguments: ["settings", "--json"])
+            showBrowserSetting = try DaemonClient.decoder
+                .decode(AppSettings.self, from: Data(out.utf8)).showBrowser
+        } catch {
+            setupError = error.localizedDescription
+        }
+    }
+
+    func setShowBrowser(_ on: Bool) async {
+        guard let cli = cliPath else {
+            setupError = DaemonClientError.cliNotFound.localizedDescription
+            return
+        }
+        do {
+            let out = try await runProcess(
+                executable: cli, arguments: ["settings", "show-browser", on ? "on" : "off", "--json"]
+            )
+            showBrowserSetting = try DaemonClient.decoder
+                .decode(AppSettings.self, from: Data(out.utf8)).showBrowser
+            setupError = nil
+        } catch {
+            setupError = error.localizedDescription
+        }
+    }
+
+    /// The running daemon was started with the other choice; it applies after a restart.
+    var browserSettingPending: Bool {
+        guard daemonOnline, let wanted = showBrowserSetting,
+              let running = snapshot?.browserVisible else { return false }
+        return wanted != running
+    }
+
+    func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     func approveWithTouchID(_ gate: GateItem) async {
