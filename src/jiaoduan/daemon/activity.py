@@ -15,6 +15,7 @@ from jiaoduan.core.errors import COMMIT_GATED
 
 WATCHED_OPS = frozenset({
     "open", "nav", "act", "key", "fill", "call", "dialog", "release", "request_approval",
+    "pointer",
 })
 _TYPED = frozenset({"set", "append"})
 _MAX_SUMMARY = 160
@@ -51,6 +52,9 @@ def describe(op: str, args: dict[str, Any]) -> str:
         return f"{action} {ref} {value}"
     if op == "key":
         return f"key {args.get('keys', '')}"
+    if op == "pointer":
+        where = f"({args.get('x', '')}, {args.get('y', '')})"
+        return f"pointer {args.get('action', '')} at {where}"
     if op == "fill":
         values = args.get("values")
         count = len(values) if isinstance(values, dict) else 0

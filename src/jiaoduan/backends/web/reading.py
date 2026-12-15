@@ -158,17 +158,24 @@ async def extract_raw(page: Page, full: bool) -> JsonObject:
 
 
 async def preview(page: Page, width: int) -> str:
+    return (await viewport_picture(page, width))[0]
+
+
+async def viewport_picture(page: Page, width: int) -> tuple[str, float, float, float]:
+    """The visible part of a tab: a base64 JPEG, its width and height in CSS pixels, its scale."""
     metrics = await page.session.send("Page.getLayoutMetrics", timeout=_PREVIEW_TIMEOUT)
     view = metrics["cssVisualViewport"]
-    scale = min(1.0, width / max(1.0, float(view["clientWidth"])))
+    client_width = max(1.0, float(view["clientWidth"]))
+    client_height = max(1.0, float(view["clientHeight"]))
+    scale = min(1.0, width / client_width)
     shot = await page.session.send("Page.captureScreenshot", {
         "format": "jpeg", "quality": 70, "fromSurface": True,
         "clip": {
-            "x": view["pageX"], "y": view["pageY"], "width": view["clientWidth"],
-            "height": view["clientHeight"], "scale": scale,
+            "x": view["pageX"], "y": view["pageY"], "width": client_width,
+            "height": client_height, "scale": scale,
         },
     }, timeout=_PREVIEW_TIMEOUT)
-    return str(shot["data"])
+    return str(shot["data"]), client_width, client_height, scale
 
 
 async def file_inputs(page: Page) -> list[WebHandle]:

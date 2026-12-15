@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -12,7 +13,7 @@ from jiaoduan.core.gate import Gate
 from jiaoduan.core.model import Backend, Node, SurfaceId
 from jiaoduan.core.refs import SyncReport
 from jiaoduan.core.trace import Trace
-from jiaoduan.engine import acting, fields, observing, oversight, surfaces
+from jiaoduan.engine import acting, fields, observing, oversight, pointing, surfaces
 from jiaoduan.engine.acting import DEFAULT_SETTLE
 from jiaoduan.engine.oversight import Reports
 from jiaoduan.engine.surfaces import AgentState, Surfaces
@@ -32,6 +33,7 @@ class Engine:
         adapters: AdapterRegistry | None = None,
         secret_store: SecretStore | None = None,
         masker: Masker | None = None,
+        pointer: bool = False,
     ) -> None:
         self.gate = gate or Gate()
         self._trace = trace or Trace(None)
@@ -43,6 +45,9 @@ class Engine:
         self._secrets: Resolver | None = None
         self.session_locks = SessionLocks()
         self._reports = Reports()
+        # look and pointer, off unless the person turned them on.
+        self.pointer_enabled = pointer
+        self.pointer_lock = asyncio.Lock()
 
     @property
     def secrets(self) -> Resolver:
@@ -173,6 +178,30 @@ class Engine:
         settle_budget: float = DEFAULT_SETTLE,
     ) -> str:
         return await acting.key(self, self._trace, agent, keys, surface, gate, settle_budget)
+
+    # Pictures and real pointer input
+
+    async def look(
+        self, agent: str, surface: str | None = None, width: int = pointing.DEFAULT_WIDTH
+    ) -> str:
+        return await pointing.look(self, agent, surface, width)
+
+    async def pointer(
+        self,
+        agent: str,
+        action: str,
+        x: float,
+        y: float,
+        to: tuple[float, float] | None = None,
+        lines: int = 0,
+        surface: str | None = None,
+        gate: str | None = None,
+        settle_budget: float = DEFAULT_SETTLE,
+    ) -> str:
+        gesture = pointing.gesture_of(action, x, y, to, lines)
+        return await pointing.pointer(
+            self, self._trace, agent, gesture, surface, gate, settle_budget
+        )
 
     # Forms
 

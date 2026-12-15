@@ -51,9 +51,11 @@ from jiaoduan.core.model import (
     Delivery,
     DialogInfo,
     DownloadRecord,
+    Frame,
     Handle,
     KeyContext,
     Mark,
+    Picture,
     RawNode,
     Settle,
     Surface,
@@ -351,6 +353,13 @@ class WebBackend:
     async def preview(self, surface: SurfaceId, width: int) -> str:
         """The visible part of a tab as a base64 JPEG at most ``width`` pixels wide."""
         return await reading.preview(self._page(surface), width)
+
+    async def look(self, surface: SurfaceId, width: int) -> Picture:
+        """What an agent sees with look: the visible part of the tab."""
+        jpeg, client_width, client_height, scale = await reading.viewport_picture(
+            self._page(surface), width
+        )
+        return Picture(jpeg, Frame(surface, 0, 0.0, 0.0, client_width, client_height, scale))
 
     @property
     def visible(self) -> bool:

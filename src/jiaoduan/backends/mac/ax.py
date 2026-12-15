@@ -41,6 +41,12 @@ class AXApi(Protocol):
         """Set a text element's AXSelectedTextRange."""
         ...
 
+    def element_at(self, pid: int | None, x: float, y: float) -> Any:
+        """The element at a screen point in points: within one app, or whatever is on top."""
+        ...
+
+    def pid_of(self, element: Any) -> int | None: ...
+
 
 def _bridge() -> SimpleNamespace:
     import objc
@@ -64,6 +70,9 @@ def _bridge() -> SimpleNamespace:
         ("AXUIElementCopyActionNames", b"i" + element + b"o^@"),
         ("AXUIElementSetMessagingTimeout", b"i" + element + b"f"),
         ("AXValueCreate", b"^{__AXValue=}In^{CFRange=qq}"),
+        ("AXUIElementCreateSystemWide", element),
+        ("AXUIElementCopyElementAtPosition", b"i" + element + b"ffo^" + element),
+        ("AXUIElementGetPid", b"i" + element + b"o^i"),
     ])
     return SimpleNamespace(**ns)
 
@@ -119,3 +128,12 @@ class SystemAX:
         return int(self._fn.AXUIElementSetAttributeValue(
             element, "AXSelectedTextRange", selection
         ))
+
+    def element_at(self, pid: int | None, x: float, y: float) -> Any:
+        root = self.app(pid) if pid is not None else self._fn.AXUIElementCreateSystemWide()
+        error, element = self._fn.AXUIElementCopyElementAtPosition(root, x, y, None)
+        return element if error == AX_SUCCESS else None
+
+    def pid_of(self, element: Any) -> int | None:
+        error, pid = self._fn.AXUIElementGetPid(element, None)
+        return int(pid) if error == AX_SUCCESS else None

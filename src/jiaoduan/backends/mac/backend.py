@@ -29,6 +29,7 @@ from jiaoduan.backends.mac.ax import (
     AXApi,
     SystemAX,
 )
+from jiaoduan.backends.mac.screen import Screen, SystemScreen
 from jiaoduan.backends.mac.tree import MacHandle
 from jiaoduan.core.errors import (
     INVALID_ARGS,
@@ -44,9 +45,13 @@ from jiaoduan.core.model import (
     ActionKind,
     CommitFacts,
     Delivery,
+    Frame,
+    Gesture,
+    GestureKind,
     Handle,
     KeyContext,
     Mark,
+    Picture,
     RawNode,
     Settle,
     Surface,
@@ -66,6 +71,7 @@ _RENDERER_SETTLE = 2.0
 # when asked; the harmless Electron switch is then tried once.
 _SPARSE_TREE = 6
 _MENU_DEPTH = 12
+_POINT_ANCESTORS = 6
 _SETTLE_POLL = 0.12
 _SETTLE_MIN = 0.1
 _SCROLL_ACTIONS = {
@@ -128,6 +134,26 @@ def _check(status: int, what: str) -> Delivery:
     raise LayerError(NOT_ACTIONABLE, f"{what}: the app refused (AXError {status})")
 
 
+def _gesture(
+    screen: Screen, kind: GestureKind, points: list[tuple[float, float]], lines: int
+) -> None:
+    (x, y), *rest = points
+    if kind is GestureKind.CLICK:
+        screen.click(x, y, "left", 1)
+    elif kind is GestureKind.DOUBLE:
+        screen.click(x, y, "left", 2)
+    elif kind is GestureKind.RIGHT:
+        screen.click(x, y, "right", 1)
+    elif kind is GestureKind.HOVER:
+        screen.move(x, y)
+    elif kind is GestureKind.DRAG:
+        if not rest:
+            raise LayerError(INVALID_ARGS, "drag needs to=[x, y]")
+        screen.drag((x, y), rest[0])
+    elif kind is GestureKind.SCROLL:
+        screen.scroll(x, y, lines)
+
+
 def _window_nodes(nodes: list[RawNode]) -> int:
     stack = [n for n in nodes if n.native_role != "AXMenuBar"]
     count = 0
@@ -141,8 +167,9 @@ def _window_nodes(nodes: list[RawNode]) -> int:
 class MacBackend:
     name = "mac"
 
-    def __init__(self, api: AXApi | None = None) -> None:
+    def __init__(self, api: AXApi | None = None, screen: Screen | None = None) -> None:
         self._api = api
+        self._screen = screen
         self._surfaces: dict[SurfaceId, applist.RunningApp] = {}
         self._executors: dict[int, ThreadPoolExecutor] = {}
         self._woken: set[int] = set()
@@ -157,6 +184,12 @@ class MacBackend:
         if self._api is None:
             self._api = SystemAX()
         return self._api
+
+    @property
+    def screen(self) -> Screen:
+        if self._screen is None:
+            self._screen = SystemScreen()
+        return self._screen
 
     async def start(self) -> None:
         if not await asyncio.to_thread(lambda: self.api.trusted()):
@@ -459,6 +492,78 @@ class MacBackend:
 
     async def arm_commit(self, surface: SurfaceId, milliseconds: int) -> None:
         return None
+
+    # Looking and pointing: not headless, for what the tree cannot reach
+
+    async def look(self, surface: SurfaceId, width: int) -> Picture:
+        app = self._app(surface)
+        window = await asyncio.to_thread(self.screen.front_window, app.pid)
+        if window is None:
+            raise LayerError(
+                NOT_ACTIONABLE, f"{app.name} has no window on screen",
+                hint="a minimised window, or one on another Space, cannot be seen",
+            )
+        scale = min(1.0, width / window.width)
+        jpeg = await asyncio.to_thread(self.screen.capture, window, scale)
+        return Picture(jpeg, Frame(
+            surface, window.id, window.x, window.y, window.width, window.height, scale
+        ))
+
+    async def handles_at(self, frame: Frame, x: float, y: float) -> list[Handle]:
+        app = self._app(frame.surface)
+        screen_x, screen_y = frame.to_screen(x, y)
+
+        def work() -> list[Handle]:
+            found: list[Handle] = []
+            current = self.api.element_at(app.pid, screen_x, screen_y)
+            while current is not None and len(found) < _POINT_ANCESTORS:
+                found.append(MacHandle(app.pid, current))
+                current = self.api.attribute(current, "AXParent")
+            return found
+
+        return await self._run(app.pid, work)
+
+    async def point(self, frame: Frame, gesture: Gesture) -> Delivery:
+        """Real input: brings the app to the front and moves the pointer, then puts it back."""
+        app = self._app(frame.surface)
+        current = await asyncio.to_thread(self.screen.window, frame.window)
+        where = (frame.x, frame.y, frame.width, frame.height)
+        if current is None or (current.x, current.y, current.width, current.height) != where:
+            raise LayerError(
+                STALE_REF, "the window moved, changed size or closed since look",
+                hint="call look again and use its coordinates",
+            )
+        targets = [(gesture.x, gesture.y), *([gesture.to] if gesture.to else [])]
+        width, height = frame.pixels
+        for x, y in targets:
+            if not frame.contains(x, y):
+                raise LayerError(INVALID_ARGS, f"({x:g}, {y:g}) is outside the {width}x{height} "
+                                 "picture from look")
+        on_screen = [frame.to_screen(x, y) for x, y in targets]
+        self._open_menus.pop(app.pid, None)
+
+        def work() -> Delivery:
+            if not self.screen.can_post():
+                raise LayerError(
+                    PERMISSION_DENIED, "this process may not send input events",
+                    hint="System Settings > Privacy & Security > Accessibility: allow the "
+                    "terminal or app that runs jiaoduan",
+                )
+            self.screen.activate(app.pid)
+            for (x, y), (screen_x, screen_y) in zip(targets, on_screen, strict=True):
+                top = self.api.element_at(None, screen_x, screen_y)
+                if top is None or self.api.pid_of(top) != app.pid:
+                    raise LayerError(
+                        NOT_ACTIONABLE, f"({x:g}, {y:g}) is covered by another app's window",
+                        hint="call look again; the input would land in the other app",
+                    )
+            home = self.screen.pointer()
+            _gesture(self.screen, gesture.kind, on_screen, gesture.lines)
+            if gesture.kind is not GestureKind.HOVER:
+                self.screen.warp(*home)
+            return Delivery.DELIVERED
+
+        return await self._run(app.pid, work)
 
     # Settling
 

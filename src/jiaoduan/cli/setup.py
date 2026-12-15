@@ -261,6 +261,7 @@ def _check_mac() -> list[DiagnosticCheck]:
                     ),
                 )
             )
+    checks.extend(_check_pointer())
     app_path = find_menu_app()
     if app_path:
         checks.append(DiagnosticCheck("menu-app", "ok", f"JiaoduanMenu.app found at {app_path}"))
@@ -274,6 +275,23 @@ def _check_mac() -> list[DiagnosticCheck]:
             )
         )
     return checks
+
+
+def _check_pointer() -> list[DiagnosticCheck]:
+    """look needs Screen Recording, but only once the person turned look and pointer on."""
+    from jiaoduan.daemon.settings import pointer_enabled
+
+    if not pointer_enabled():
+        return []
+    import Quartz
+
+    if Quartz.CGPreflightScreenCaptureAccess():
+        return [DiagnosticCheck("pointer", "ok", "look and pointer on; Screen Recording granted")]
+    return [DiagnosticCheck(
+        "pointer", "warn", "look and pointer are on, but Screen Recording is not granted",
+        "enable in System Settings -> Privacy & Security -> Screen Recording for the "
+        "terminal or app that runs jiaoduan, or turn them off: `jiaoduan settings pointer off`",
+    )]
 
 
 def _check_extras() -> DiagnosticCheck:

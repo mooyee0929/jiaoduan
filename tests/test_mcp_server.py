@@ -9,8 +9,8 @@ from jiaoduan.daemon.client import Client
 from jiaoduan.mcp.server import build_server
 
 
-def tools() -> dict[str, Any]:
-    server = build_server(Client("test", spawn=False))
+def tools(pointer: bool = False) -> dict[str, Any]:
+    server = build_server(Client("test", spawn=False), pointer=pointer)
     return {tool.name: tool for tool in asyncio.run(server.list_tools())}
 
 
@@ -38,3 +38,25 @@ def test_act_offers_every_engine_action() -> None:
     schema = tools()["act"].input_schema["properties"]["action"]
     offered = set(schema.get("enum") or [option["const"] for option in schema["anyOf"]])
     assert offered == {kind.value for kind in ActionKind}
+
+
+def test_look_and_pointer_are_offered_only_when_turned_on() -> None:
+    from jiaoduan.core.model import GestureKind
+
+    offered = tools(pointer=True)
+    assert set(offered) - set(tools()) == {"look", "pointer"}
+    assert not any("gate" in name or "approve" in name for name in offered
+                   if name != "request_approval")
+    schema = offered["pointer"].input_schema["properties"]["action"]
+    actions = set(schema.get("enum") or [option["const"] for option in schema["anyOf"]])
+    assert actions == {kind.value for kind in GestureKind}
+
+
+def test_the_instructions_mention_pictures_only_when_they_exist() -> None:
+    from jiaoduan.daemon.client import Client as DaemonClient
+
+    def instructions(pointer: bool) -> str:
+        return build_server(DaemonClient("test", spawn=False), pointer=pointer).instructions or ""
+
+    assert "look" not in instructions(False).split("without screenshots", 1)[1]
+    assert "pointer(action, x, y)" in instructions(True)

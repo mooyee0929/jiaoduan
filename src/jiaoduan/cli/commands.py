@@ -170,9 +170,9 @@ def _parser() -> argparse.ArgumentParser:
     watch_cmd.add_argument("--no-color", action="store_true", help="plain text output")
 
     settings_cmd = commands.add_parser(
-        "settings", help="show or change preferences, such as show-browser on"
+        "settings", help="show or change preferences: show-browser on, pointer on"
     )
-    settings_cmd.add_argument("name", nargs="?", help="a setting to change: show-browser")
+    settings_cmd.add_argument("name", nargs="?", help="a setting to change: show-browser, pointer")
     settings_cmd.add_argument("value", nargs="?", help="on or off")
     settings_cmd.add_argument("--json", action="store_true", help="output machine-readable JSON")
 
@@ -398,7 +398,10 @@ def _settings(name: str | None, value: str | None, *, as_json: bool) -> str:
         return json.dumps(asdict(current))
     lines = [f"{key.replace('_', '-')}: {'on' if on else 'off'}"
              for key, on in asdict(current).items()]
-    if name is not None:
+    if name == "pointer":
+        lines.append("takes effect once jiaoduand (`jiaoduan daemon stop`) and your AI app "
+                     "restart; the AI app lists its tools when it starts")
+    elif name is not None:
         lines.append("takes effect the next time jiaoduand starts (`jiaoduan daemon stop`)")
     return "\n".join(lines)
 

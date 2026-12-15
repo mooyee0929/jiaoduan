@@ -17,7 +17,7 @@ from jiaoduan.core.errors import (
     NOT_SUPPORTED,
     LayerError,
 )
-from jiaoduan.core.model import Backend, BrowserBackend, Node, Settle, SurfaceId
+from jiaoduan.core.model import Backend, BrowserBackend, Frame, Node, Settle, SurfaceId
 from jiaoduan.core.refs import RefTable, SyncReport
 from jiaoduan.forms.fill import FormIds
 
@@ -32,6 +32,8 @@ class AgentState:
     refs: RefTable = field(default_factory=RefTable)
     views: dict[SurfaceId, list[Node]] = field(default_factory=dict)
     forms: dict[SurfaceId, FormIds] = field(default_factory=dict)
+    # Where each surface's last picture from look sat on screen; pointer input maps through it.
+    frames: dict[SurfaceId, Frame] = field(default_factory=dict)
     current: SurfaceId | None = None
 
 
