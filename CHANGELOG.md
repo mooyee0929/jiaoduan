@@ -11,6 +11,10 @@ All notable changes to jiaoduan are listed here. The format follows [Keep a Chan
 - **Native apps:** an app whose windows show almost no elements gets the Electron accessibility switch once, for Electron apps that are not recognised by their bundle.
 - **Pictures and pointer (off by default):** `jiaoduan settings pointer on` offers agents `look`, a picture of a tab or an app's window, and `pointer`, real clicks, drags, hovers and scrolls at its pixels on macOS apps, for canvases and other UI the accessibility tree cannot reach. Pointer clicks and drags go through the commit gate, including clicks the tree cannot name; `jiaoduan doctor` checks Screen Recording when they are on.
 
+### Fixed
+
+- **Forms:** radio buttons inside a shadow root are one field named by their fieldset's legend. They were named after their first option, so `fill` could not find the question.
+
 ## [0.1.0] - 2026-12-14
 
 The first public release.

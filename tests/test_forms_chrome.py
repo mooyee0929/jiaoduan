@@ -302,3 +302,22 @@ def test_a_cross_origin_frame_in_a_hidden_step_stays_out_of_the_tree() -> None:
     first, second = run(scenario())
     assert "Delivery notes" not in first and "Delivery instructions" not in first, first
     assert 'textbox "Delivery instructions"' in second, second
+
+
+def test_radios_in_a_shadow_root_are_one_field_named_by_their_fieldset() -> None:
+    async def scenario() -> tuple[str, str]:
+        with serve() as (host, _):
+            async with engine_with_chrome() as engine:
+                await engine.open("a", f"http://{host}/checkout.html")
+                await engine.fill("a", {
+                    "Full name": "Grace Hopper", "City": "Lyon, France", "Postal code": "69002",
+                })
+                found = await engine.observe("a", query="Next", role="button")
+                await engine.act("a", found.split("[", 1)[1].split("]", 1)[0], "press")
+                schema = await engine.form("a")
+                return schema, await engine.fill("a", {"Delivery speed": "Express"})
+
+    schema, report = run(scenario())
+    assert kinds(schema).get("Delivery speed") == "radio", schema
+    assert "Standard" not in kinds(schema), schema
+    assert report.startswith("fill: 1/1 ok"), report
