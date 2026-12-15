@@ -13,6 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check the tag is on main or a release branch
+        run: |
+          if ! git branch -r --contains "$GITHUB_SHA" | grep -Eq '^ *origin/(main|release/.+)$'; then
+            echo "tag $GITHUB_REF_NAME is not on main or a release/* branch" >&2
+            exit 1
+          fi
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.13"

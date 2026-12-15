@@ -301,6 +301,8 @@ uv run pytest -m mac           # real Accessibility against a Cocoa fixture app
 uv run mypy && uv run ruff check src tests bench
 ```
 
+[CONTRIBUTING.md](CONTRIBUTING.md) covers branches, pull requests and releases; [docs/architecture.md](docs/architecture.md) covers where code goes.
+
 ## License
 
 [PolyForm Noncommercial 1.0.0](LICENSE.md). Personal, research, educational and other noncommercial use is free.
