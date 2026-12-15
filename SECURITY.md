@@ -24,6 +24,8 @@ These are the boundaries worth attacking. A way around any of them is a vulnerab
 
 - **Commit gate.** An action jiaoduan classifies as a commit (submit, pay, send, delete, …) does not reach the site until a person approves it. On macOS the daemon asks for Touch ID or the login password before any approval counts, whichever client asked; no agent or local process should be able to approve on its own.
 - **Approval tokens.** An approval works once, for the same agent, surface, element and action.
+- **`request_approval`.** An agent may ask for the authentication sheet only for its own pending gate, and only where that sheet exists (Touch ID or the password on macOS). The agent never approves: the person does, and cancelling rejects the gate.
+- **Operator views.** The activity log and tab pictures are served only to operator connections. The log keeps short summaries; text typed into fields is recorded only as its length.
 - **Secrets.** `{{secret:…}}` and `{{totp:…}}` values resolve only on their bound origins and never appear in replies, errors or traces.
 - **Network gate.** With `JIAODUAN_NET_GATE=1`, unarmed and cross-origin writes from the page are blocked.
 - **The daemon's socket** is readable and writable only by your user (mode 0600), and Chrome is driven over a pipe with no TCP debugging port.

@@ -293,3 +293,118 @@ def test_approval_needs_a_yes_typed_at_a_terminal() -> None:
     with pytest.raises(LayerError) as refused:
         confirm_at_terminal("approve g1?", no_terminal)
     assert refused.value.code == "PERMISSION_DENIED"
+
+
+class TouchPerson(Person):
+    """A person behind the Touch ID sheet, so agents may ask them directly."""
+
+    name = "touchid"
+
+
+def test_an_agent_asks_the_person_and_its_gate_opens_once_they_confirm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = TouchPerson(approves=True)
+    backend = SubmitWindows()
+
+    async def scenario() -> str:
+        async with daemon(tmp_path, monkeypatch, backend, person), Client(
+            "w1", spawn=False
+        ) as agent:
+            ref, gate_id = await _press_submit(agent)
+            asked = await agent.call("request_approval", gate=gate_id)
+            assert f"gate={gate_id}" in asked
+            await agent.call("act", ref=ref, action="press", gate=gate_id)
+            return gate_id
+
+    gate_id = asyncio.run(scenario())
+    assert len(person.asked) == 1 and gate_id in person.asked[0]
+    assert len(backend.performed) == 1
+
+
+def test_a_cancelled_sheet_rejects_the_gate_so_it_cannot_be_asked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = TouchPerson(approves=False)
+
+    async def scenario() -> None:
+        async with daemon(tmp_path, monkeypatch, SubmitWindows(), person), Client(
+            "w1", spawn=False
+        ) as agent:
+            _, gate_id = await _press_submit(agent)
+            with pytest.raises(LayerError) as cancelled:
+                await agent.call("request_approval", gate=gate_id)
+            assert cancelled.value.code == "COMMIT_DENIED"
+            with pytest.raises(LayerError) as again:
+                await agent.call("request_approval", gate=gate_id)
+            assert again.value.code == "NOT_FOUND"
+
+    asyncio.run(scenario())
+    assert len(person.asked) == 1
+
+
+def test_an_agent_cannot_ask_about_another_agents_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = TouchPerson(approves=True)
+
+    async def scenario() -> None:
+        async with (
+            daemon(tmp_path, monkeypatch, SubmitWindows(), person),
+            Client("w1", spawn=False) as owner,
+            Client("w2", spawn=False) as other,
+        ):
+            _, gate_id = await _press_submit(owner)
+            with pytest.raises(LayerError) as refused:
+                await other.call("request_approval", gate=gate_id)
+            assert refused.value.code == "PERMISSION_DENIED"
+
+    asyncio.run(scenario())
+    assert person.asked == []
+
+
+def test_without_a_presence_check_agents_cannot_ask_and_must_send_the_person(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = Person(approves=True)
+
+    async def scenario() -> LayerError:
+        async with daemon(tmp_path, monkeypatch, SubmitWindows(), person), Client(
+            "w1", spawn=False
+        ) as agent:
+            _, gate_id = await _press_submit(agent)
+            with pytest.raises(LayerError) as refused:
+                await agent.call("request_approval", gate=gate_id)
+            return refused.value
+
+    refused = asyncio.run(scenario())
+    assert refused.code == "PERMISSION_DENIED"
+    assert "jiaoduan gate approve" in (refused.hint or "")
+    assert person.asked == []
+
+
+def test_activity_lists_what_agents_changed_and_the_gates_they_hit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    async def scenario() -> dict:  # type: ignore[type-arg]
+        async with daemon(tmp_path, monkeypatch, SubmitWindows()):
+            async with Client("w1", spawn=False) as agent:
+                await _press_submit(agent)
+                with pytest.raises(LayerError):
+                    await agent.call("act", ref="e99", action="set", value="hunter2-secret")
+            async with Client("cli", role="operator", spawn=False) as operator:
+                await operator.call("gate_list")
+                return dict(json.loads(await operator.call("activity", since=0)))
+
+    activity = asyncio.run(scenario())
+    ops = [(e["op"], e["ok"]) for e in activity["entries"]]
+    assert ops[0] == ("open", True)
+    gated = next(e for e in activity["entries"] if e["code"] == "COMMIT_GATED")
+    assert gated["gate"] and gated["surface"] == "fake:1"
+    typed = activity["entries"][-1]
+    assert typed["summary"] == "set e99 (14 characters)" and not typed["ok"]
+    assert "hunter2" not in json.dumps(activity)
+    assert all(e["agent"] == "w1" for e in activity["entries"])
+    assert activity["seq"] == len(activity["entries"])

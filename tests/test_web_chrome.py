@@ -344,3 +344,18 @@ def test_scrolling_from_a_row_whose_text_spills_out_scrolls_its_list() -> None:
                 assert page_top == 0
 
     run(scenario())
+
+
+def test_a_tab_preview_is_a_small_jpeg_of_what_it_shows() -> None:
+    import base64
+
+    async def scenario() -> tuple[bytes, dict[str, object]]:
+        with pages_server() as host:
+            async with engine_with_chrome() as engine:
+                opened = await open_basic(engine, host)
+                data = await engine.preview(opened.split()[0], width=320)
+                return base64.b64decode(data), await engine.operator_snapshot()
+
+    image, snapshot = run(scenario())
+    assert image[:2] == b"\xff\xd8"
+    assert snapshot["browser_visible"] is False

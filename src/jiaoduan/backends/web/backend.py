@@ -77,6 +77,7 @@ _STABLE_ATTEMPTS = 12
 _STABLE_WAIT = 0.03
 _OPEN_BUDGET = 15.0
 _SCROLL_FRACTION = 0.8
+_PREVIEW_TIMEOUT = 5.0
 _GONE_MESSAGES = ("no node", "could not find node", "does not belong", "cannot find context")
 
 OBSERVER_JS = f"""(() => {{
@@ -1317,6 +1318,28 @@ class WebBackend:
         await session.send(
             "Input.dispatchKeyEvent", {**base, "type": "keyUp"}, timeout=_INPUT_TIMEOUT
         )
+
+    # Used by operator views
+
+    async def preview(self, surface: SurfaceId, width: int) -> str:
+        """The visible part of a tab as a base64 JPEG at most ``width`` pixels wide."""
+        page = self._page(surface)
+        metrics = await page.session.send("Page.getLayoutMetrics", timeout=_PREVIEW_TIMEOUT)
+        view = metrics["cssVisualViewport"]
+        scale = min(1.0, width / max(1.0, float(view["clientWidth"])))
+        shot = await page.session.send("Page.captureScreenshot", {
+            "format": "jpeg", "quality": 70, "fromSurface": True,
+            "clip": {
+                "x": view["pageX"], "y": view["pageY"], "width": view["clientWidth"],
+                "height": view["clientHeight"], "scale": scale,
+            },
+        }, timeout=_PREVIEW_TIMEOUT)
+        return str(shot["data"])
+
+    @property
+    def visible(self) -> bool:
+        """Whether agents' Chrome windows are on screen, as opposed to headless."""
+        return not self._options.headless
 
     # Used by widget drivers
 

@@ -17,8 +17,9 @@ The first public release.
 - **Commit gate:** irreversible actions wait for a person. On macOS the daemon asks for Touch ID or the login password before an approval counts. `JIAODUAN_NET_GATE=1` also blocks unarmed and cross-origin writes at the network layer.
 - **Secrets:** passwords and TOTP seeds are bound to origins, stored in the macOS Keychain (or a 0600 file on Linux), and masked in every reply.
 - **Adapters and plans:** data-only TOML adapters for repeated site tasks, and multi-agent plans that share one browser safely.
-- **Operator tools:** `jiaoduan init` registers the MCP server with Claude Code, Claude Desktop, Cursor, Antigravity, Gemini CLI, Codex CLI and VS Code; `jiaoduan doctor` checks the setup; `jiaoduan login`, `gate` and `secret` cover the rest.
-- **JiaoduanMenu:** a macOS menu bar app for approving gates, managing secrets, signing in to sites and running checks. Each GitHub release carries a universal (Apple silicon and Intel) build; it is not signed with a Developer ID yet.
+- **In-place approval:** on macOS an agent can call `request_approval(gate)` to show the Touch ID sheet for its own paused action, so the person approves without leaving the AI app. Cancelling the sheet rejects the gate.
+- **Operator tools:** `jiaoduan init` registers the MCP server with Claude Code, Claude Desktop, Cursor, Antigravity, Gemini CLI, Codex CLI and VS Code; `jiaoduan doctor` checks the setup; `jiaoduan watch` follows every agent step in a terminal and approves or rejects gates there; `jiaoduan settings show-browser on` shows Chrome while agents work; `jiaoduan login`, `gate` and `secret` cover the rest.
+- **JiaoduanMenu:** a macOS menu bar app for approving gates, watching a live picture of each tab with the steps agents took, managing secrets, signing in to sites and running checks, with a first-launch setup guide. Each GitHub release carries a universal (Apple silicon and Intel) build; it is not signed with a Developer ID yet.
 - **Benchmark:** a published comparison against screenshot and snapshot agents on ten tasks (`bench/`).
 
 [Unreleased]: https://github.com/mooyee0929/jiaoduan/compare/v0.1.0...HEAD

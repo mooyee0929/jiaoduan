@@ -6,10 +6,12 @@ import argparse
 import asyncio
 import getpass
 import json
+import os
 import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import asdict
 from typing import Any, TextIO
 
 from jiaoduan.client import Client
@@ -160,6 +162,19 @@ def _parser() -> argparse.ArgumentParser:
         help="how the MCP host should launch jiaoduan-mcp",
     )
     init_cmd.add_argument("--dry-run", action="store_true", help="preview changes without writing")
+    init_cmd.add_argument("--json", action="store_true", help="output machine-readable JSON")
+
+    watch_cmd = commands.add_parser(
+        "watch", help="follow what agents do and approve their commits in this terminal"
+    )
+    watch_cmd.add_argument("--no-color", action="store_true", help="plain text output")
+
+    settings_cmd = commands.add_parser(
+        "settings", help="show or change preferences, such as show-browser on"
+    )
+    settings_cmd.add_argument("name", nargs="?", help="a setting to change: show-browser")
+    settings_cmd.add_argument("value", nargs="?", help="on or off")
+    settings_cmd.add_argument("--json", action="store_true", help="output machine-readable JSON")
 
     commands.add_parser("app", help="open the macOS JiaoduanMenu companion app")
     return parser
@@ -326,6 +341,68 @@ async def _login(url: str, force: bool) -> str:
     return "signed-in state saved to the agent profile"
 
 
+def _tty_ask() -> tuple[Callable[[str], Any] | None, TextIO | None]:
+    """A prompt on the controlling terminal, or none when there is no person at one."""
+    try:
+        terminal = _open_tty()
+    except OSError:
+        return None, None
+
+    async def ask(question: str) -> str:
+        def prompt() -> str:
+            terminal.write(question)
+            terminal.flush()
+            return terminal.readline()
+
+        return await asyncio.to_thread(prompt)
+
+    return ask, terminal
+
+
+def _watch(*, color: bool) -> str:
+    from jiaoduan.watch import Watcher
+
+    ask, terminal = _tty_ask()
+    paint = color and sys.stdout.isatty() and "NO_COLOR" not in os.environ
+
+    def write(line: str) -> None:
+        print(line, flush=True)
+
+    async def run() -> None:
+        client = Client(CLI_AGENT, role="operator", spawn=False)
+        try:
+            await Watcher(client, write, ask=ask, color=paint).run()
+        finally:
+            await client.close()
+
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if terminal is not None:
+            terminal.close()
+    return "stopped watching"
+
+
+def _settings(name: str | None, value: str | None, *, as_json: bool) -> str:
+    from jiaoduan import settings
+
+    if name is None:
+        current = settings.load()
+    elif value is None:
+        raise LayerError("INVALID_ARGS", f"say on or off: `jiaoduan settings {name} on`")
+    else:
+        current = settings.update(name, value)
+    if as_json:
+        return json.dumps(asdict(current))
+    lines = [f"{key.replace('_', '-')}: {'on' if on else 'off'}"
+             for key, on in asdict(current).items()]
+    if name is not None:
+        lines.append("takes effect the next time jiaoduand starts (`jiaoduan daemon stop`)")
+    return "\n".join(lines)
+
+
 def _run_special(options: argparse.Namespace) -> str | None:
     if options.command == "login":
         return asyncio.run(_login(options.url, options.force))
@@ -368,14 +445,21 @@ def _run_special(options: argparse.Namespace) -> str | None:
     if options.command == "init":
         from jiaoduan.setup import format_init, init_mcp_clients
 
-        return format_init(
-            init_mcp_clients(
-                options.client,
-                mode=options.mode,
-                dry_run=options.dry_run,
-                claude_cli=shutil.which("claude"),
-            )
+        results = init_mcp_clients(
+            options.client,
+            mode=options.mode,
+            dry_run=options.dry_run,
+            claude_cli=shutil.which("claude"),
         )
+        if options.json:
+            return json.dumps(
+                [{**asdict(r), "path": str(r.path)} for r in results], ensure_ascii=False
+            )
+        return format_init(results)
+    if options.command == "watch":
+        return _watch(color=not options.no_color)
+    if options.command == "settings":
+        return _settings(options.name, options.value, as_json=options.json)
     if options.command == "app":
         from jiaoduan.setup import find_menu_app
 
@@ -384,7 +468,8 @@ def _run_special(options: argparse.Namespace) -> str | None:
             raise LayerError(
                 "NOT_FOUND",
                 "JiaoduanMenu.app is not installed yet",
-                hint="on macOS, build it with `./macos/scripts/build_app.sh`",
+                hint="download JiaoduanMenu-macOS.zip from the latest GitHub release, or build "
+                "it with `./macos/scripts/build_app.sh`",
             )
         subprocess.Popen(["open", str(app_path)])
         return f"opened {app_path}"

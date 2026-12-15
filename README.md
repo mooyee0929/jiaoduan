@@ -69,6 +69,8 @@ jiaoduan doctor              # checks Chrome, permissions, Keychain, approvals a
 
 Restart your MCP client and ask it to open a page. The daemon starts on the first tool call and stops after 30 idle minutes.
 
+To follow along, run `jiaoduan watch` in a second terminal. It prints every step agents take, and when one stops at a commit gate it asks you right there: `a` approves (after Touch ID or your password), `r` rejects. On macOS the agent can also call `request_approval`, which shows the Touch ID sheet for its paused action without you switching windows. Chrome runs headless by default; `jiaoduan settings show-browser on` shows it from the next start.
+
 <details>
 <summary><b>From a source checkout</b></summary>
 
@@ -86,7 +88,7 @@ uv run jiaoduan doctor
 <details>
 <summary><b>Menu bar app (optional, macOS 14+)</b></summary>
 
-JiaoduanMenu approves gates, manages secrets and signs in to sites from the menu bar. It drives the `jiaoduan` command installed above, so install that first.
+JiaoduanMenu approves gates, shows a live picture of every tab with the steps agents took, manages secrets and signs in to sites from the menu bar. On first launch a setup guide walks through installing the command line, connecting your AI apps, checking the Mac and trying a first prompt; reopen it from **Setup guide** in the menu. It drives the `jiaoduan` command, so `pipx install jiaoduan` first.
 
 1. Download `JiaoduanMenu-macOS.zip` from the [latest release](https://github.com/mooyee0929/jiaoduan/releases/latest), unzip it and move `JiaoduanMenu.app` to `/Applications`.
 2. The app is not signed with an Apple Developer ID, so macOS blocks the first launch. Open it once and close the warning, then go to **System Settings > Privacy & Security**, find the line about JiaoduanMenu and click **Open Anyway**. Or clear the download flag from a terminal:
@@ -106,13 +108,17 @@ JiaoduanMenu approves gates, manages secrets and signs in to sites from the menu
 # 1. Sign in once on the dedicated Chrome profile (opens a visible window)
 jiaoduan login https://example.com
 
-# 2. Approve a paused commit (the daemon then asks for Touch ID or your password)
-jiaoduan gate list
+# 2. Watch agents work and approve paused commits as they come (Touch ID or your password)
+jiaoduan watch
+jiaoduan gate list               # or one at a time
 jiaoduan gate approve g3
 
 # 3. Store origin-bound passwords & 2FA seeds outside the AI's context
 jiaoduan secret add github_pass --origin https://github.com
 jiaoduan secret add github_2fa  --origin https://github.com --kind totp
+
+# 4. Show the Chrome window while agents work (from the next daemon start)
+jiaoduan settings show-browser on
 ```
 
 Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`; values resolve only on the matching origin and are masked in every reply. Policy is set via `JIAODUAN_COMMIT=ask` (default), `deny`, or `allow`, and `JIAODUAN_NET_GATE=1` adds CDP `Fetch` interception on mutating requests.
@@ -134,6 +140,7 @@ Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`
 | | `key(keys)` | Key chords (`cmd+a`, `Enter`) sent to the target surface, never stealing frontmost focus |
 | **Forms** | `form(root?)`, `fill(values)` | Inspect all fields (`text`, `number`, `date`, `range`, `richtext`, `select`, `combobox`, `listbox`, `toggle`, `radio`, `buttons`, `file`) and fill + read back in one call |
 | **Dialogs & Files** | `dialog(accept, text?)`, `downloads()` | Answer pending `alert`/`confirm`/`prompt` dialogs; inspect managed downloads |
+| **Approval** | `request_approval(gate)` | Ask the person to approve this agent's own paused action with Touch ID or their password (macOS); the person decides, and cancelling rejects the gate |
 | **Wait & Flows** | `wait(expect)` | Block until `value`, `checked`, `text_visible`, `appears`, `gone`, `url`, `request`, `download`, or `stable_ms` holds |
 | | `tools()`, `call(name, args)`, `report(...)` | Run data-only TOML adapters; report worker results in multi-agent plans |
 

@@ -1,8 +1,9 @@
 """The commit gate: irreversible actions wait for a person.
 
-Approval travels outside the model's tool calls, through ``jiaoduan gate approve`` or the menu
-bar app, and the daemon asks the person to authenticate before it counts (see presence.py).
-If an agent could approve its own request, text on a page could talk it into doing so.
+Approval comes from a person, never from the model: whoever asks (``jiaoduan gate approve``,
+the menu bar app, or an agent's ``request_approval``), the daemon shows the person a Touch ID
+or password sheet naming the action, and only their answer counts (see presence.py). If an
+agent could approve its own request, text on a page could talk it into doing so.
 
 This is defence in depth, not a guarantee: a custom button that calls an API directly and has
 an innocent name will not be recognised.
@@ -100,8 +101,9 @@ class Gate:
             COMMIT_GATED,
             f"gate={request.id} waits for a person: {what}",
             hint=(
-                f"tell the person, who runs `jiaoduan gate approve {request.id}`; "
-                f"then repeat this call with gate={request.id}"
+                f"tell the person what this does, then call request_approval(gate="
+                f"{request.id}) to show them a Touch ID sheet (or they run `jiaoduan gate "
+                f"approve {request.id}`); then repeat this call with gate={request.id}"
             ),
         )
 

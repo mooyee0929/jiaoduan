@@ -9,7 +9,7 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 from jiaoduan import prune, render
 from jiaoduan.adapters.registry import AdapterRegistry
@@ -80,6 +80,13 @@ class AgentState:
     views: dict[SurfaceId, list[Node]] = field(default_factory=dict)
     forms: dict[SurfaceId, FormIds] = field(default_factory=dict)
     current: SurfaceId | None = None
+
+
+@runtime_checkable
+class Previewable(Protocol):
+    """A backend that can show a person what a surface looks like."""
+
+    async def preview(self, surface: SurfaceId, width: int) -> str: ...
 
 
 class Engine:
@@ -905,6 +912,14 @@ class Engine:
     def gate_reject(self, gate_id: str) -> str:
         return f"rejected {self.gate.reject(gate_id).id}"
 
+    async def preview(self, surface: str, width: int = 480) -> str:
+        """A base64 JPEG of what the surface shows now, for operator views."""
+        surface_id = SurfaceId(surface)
+        backend = self.backend_for(surface_id)
+        if not isinstance(backend, Previewable):
+            raise LayerError(NOT_SUPPORTED, f"no preview for {surface}: only browser tabs have one")
+        return await backend.preview(surface_id, max(64, min(width, 1600)))
+
     async def operator_snapshot(self) -> dict[str, Any]:
         """Structured read-only view of surfaces, gates, and secret names for operator UIs."""
         surfaces: list[dict[str, Any]] = []
@@ -920,6 +935,7 @@ class Engine:
                         "owner": self.claims.owner(surface.id),
                     }
                 )
+        web = self._backends.get("web")
         gates = [
             {
                 "id": r.id,
@@ -941,7 +957,10 @@ class Engine:
             ]
         except LayerError:
             pass
-        return {"surfaces": surfaces, "gates": gates, "secrets": secrets}
+        return {
+            "surfaces": surfaces, "gates": gates, "secrets": secrets,
+            "browser_visible": getattr(web, "visible", False) is True,
+        }
 
 
 def _failed_requests(settle: Settle) -> list[str]:
