@@ -69,7 +69,7 @@ jiaoduan doctor              # checks Chrome, permissions, Keychain, approvals a
 
 Restart your MCP client and ask it to open a page. The daemon starts on the first tool call and stops after 30 idle minutes.
 
-To follow along, run `jiaoduan watch` in a second terminal. It prints every step agents take, and when one stops at a commit gate it asks you right there: `a` approves (after Touch ID or your password), `r` rejects. On macOS the agent can also call `request_approval`, which shows the Touch ID sheet for its paused action without you switching windows. Chrome runs headless by default; `jiaoduan settings show-browser on` shows it from the next start.
+To follow along, run `jiaoduan watch` in a second terminal. It prints every step agents take, and when one stops at a commit gate it asks you right there: `a` approves (after Touch ID or your password), `r` rejects. On macOS the agent can also call `request_approval`, which shows the Touch ID sheet for its paused action without you switching windows. Chrome runs headless by default; `jiaoduan settings show-browser on` shows it from the next start, and also brings the macOS apps agents open on screen without taking your keyboard.
 
 <details>
 <summary><b>From a source checkout</b></summary>

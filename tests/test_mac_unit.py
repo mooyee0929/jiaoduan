@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Sequence
 from typing import Any
 
@@ -144,3 +145,55 @@ def test_chromium_browsers_are_recognised_by_bundle_id() -> None:
     chrome = apps.RunningApp(1, "Google Chrome", "com.google.Chrome", "/Applications/C.app", True)
     assert apps.renderer(chrome) == "chromium"
     assert apps.renderer(RUNNING[0]) is None
+
+
+class Opens:
+    def __init__(self, failing: bool = False) -> None:
+        self.commands: list[list[str]] = []
+        self.failing = failing
+
+    def __call__(self, command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        self.commands.append(command)
+        failed = self.failing and len(self.commands) == 1
+        code, err = (1, "no app") if failed else (0, "")
+        return subprocess.CompletedProcess(command, code, "", err)
+
+
+CALC = apps.RunningApp(7, "Calculator", "com.apple.calculator", "/System/Calculator.app", True)
+
+
+def _no_wait(_: float) -> None:
+    return None
+
+
+def test_showing_an_app_hands_the_keyboard_back() -> None:
+    opens = Opens()
+    shown = apps.bring_into_view(
+        CALC, "com.apple.Terminal", run=opens, now_front=lambda: "com.apple.Terminal",
+        sleep=_no_wait,
+    )
+    assert shown is None
+    assert opens.commands == [
+        ["open", "-b", "com.apple.calculator"], ["open", "-b", "com.apple.Terminal"],
+    ]
+
+
+def test_an_app_that_takes_the_front_after_launching_is_handed_back_again() -> None:
+    opens = Opens()
+    fronts = iter(["com.apple.calculator"] + ["com.apple.Terminal"] * 100)
+    apps.bring_into_view(
+        CALC, "com.apple.Terminal", run=opens, now_front=lambda: next(fronts), sleep=_no_wait,
+    )
+    assert opens.commands.count(["open", "-b", "com.apple.Terminal"]) == 2
+
+
+def test_an_app_already_in_front_is_left_alone() -> None:
+    opens = Opens()
+    assert apps.bring_into_view(CALC, "com.apple.calculator", run=opens) is None
+    assert opens.commands == []
+
+
+def test_an_app_that_cannot_be_shown_says_why() -> None:
+    opens = Opens(failing=True)
+    assert apps.bring_into_view(CALC, "com.apple.Terminal", run=opens) == "no app"
+    assert opens.commands == [["open", "-b", "com.apple.calculator"]]

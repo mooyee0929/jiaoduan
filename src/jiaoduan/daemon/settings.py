@@ -17,7 +17,8 @@ from jiaoduan.secrets.store import atomic_write
 
 @dataclass(frozen=True)
 class Settings:
-    # Agents work in a visible Chrome window instead of a headless one.
+    # Agents work in a visible Chrome window instead of a headless one, and the macOS apps
+    # they open come on screen (the keyboard stays with the app a person was using).
     show_browser: bool = False
 
 

@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import ctypes
 import subprocess
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from jiaoduan.backends.focus import frontmost_bundle
 from jiaoduan.core.errors import AMBIGUOUS, NOT_FOUND, LayerError
 
 CHROMIUM_BUNDLES = frozenset({
@@ -87,6 +89,42 @@ def launch_in_background(name: str) -> None:
                             check=False)
     if result.returncode != 0:
         raise LayerError(NOT_FOUND, f"could not open {name!r}: {result.stderr.strip()}")
+
+
+_HAND_BACK_WATCH = 1.5
+_HAND_BACK_POLL = 0.1
+
+
+def bring_into_view(
+    app: RunningApp,
+    front: str | None,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    now_front: Callable[[], str | None] = frontmost_bundle,
+    sleep: Callable[[float], None] = time.sleep,
+) -> str | None:
+    """Put an app's windows on screen, then give the keyboard back to ``front``.
+
+    An app still launching takes the front again once it finishes, after the keyboard was
+    handed back, so the front is watched for a moment and handed back again if it does.
+    Returns why it could not be shown, or None once it is.
+    """
+    if app.bundle_id and app.bundle_id == front:
+        return None
+    target = ["-b", app.bundle_id] if app.bundle_id else ["-a", app.name]
+    shown = run(["open", *target], capture_output=True, text=True, check=False)
+    if shown.returncode != 0:
+        return shown.stderr.strip() or "open failed"
+    if front is None:
+        return None
+    hand_back = ["open", "-b", front]
+    run(hand_back, capture_output=True, text=True, check=False)
+    waited = 0.0
+    while waited < _HAND_BACK_WATCH:
+        sleep(_HAND_BACK_POLL)
+        waited += _HAND_BACK_POLL
+        if app.bundle_id and now_front() == app.bundle_id:
+            run(hand_back, capture_output=True, text=True, check=False)
+    return None
 
 
 def renderer(app: RunningApp) -> str | None:

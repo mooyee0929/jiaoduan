@@ -6,12 +6,12 @@ import asyncio
 import json
 import logging
 import subprocess
-import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from jiaoduan.backends.focus import frontmost_bundle
 from jiaoduan.backends.web import keys as keymap
 from jiaoduan.backends.web import reading
 from jiaoduan.backends.web.acting import INPUT_TIMEOUT, Actor
@@ -84,20 +84,6 @@ def default_options() -> WebOptions:
     return WebOptions(profile=default_profile())
 
 
-def _frontmost_bundle() -> str | None:
-    """The app a person is using, so a window opening does not take it from them."""
-    if sys.platform != "darwin":
-        return None
-    asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True, check=False)
-    info = subprocess.run(
-        ["lsappinfo", "info", "-only", "bundleid", asn.stdout.strip()],
-        capture_output=True, text=True, check=False,
-    )
-    _, _, value = info.stdout.partition("=")
-    bundle = value.strip().strip('"')
-    return bundle if bundle and bundle != "NULL" else None
-
-
 class WebBackend:
     name = "web"
 
@@ -128,7 +114,7 @@ class WebBackend:
         """Idempotent: a second Chrome on the same profile would hand off to the first and exit."""
         if self._conn is not None:
             return
-        front = None if self._options.headless else _frontmost_bundle()
+        front = None if self._options.headless else frontmost_bundle()
         extra = list(self._options.extra_args)
         if self._options.mock_keychain and not self._options.headless:
             extra.append("--use-mock-keychain")

@@ -14,6 +14,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, TypeVar
 
+from jiaoduan.backends.focus import frontmost_bundle
 from jiaoduan.backends.mac import apps as applist
 from jiaoduan.backends.mac import keys as keymap
 from jiaoduan.backends.mac import tree as axtree
@@ -110,8 +111,9 @@ def _check(status: int, what: str) -> Delivery:
 class MacBackend:
     name = "mac"
 
-    def __init__(self, api: AXApi | None = None) -> None:
+    def __init__(self, api: AXApi | None = None, *, show: bool = False) -> None:
         self._api = api
+        self._show = show
         self._surfaces: dict[SurfaceId, applist.RunningApp] = {}
         self._executors: dict[int, ThreadPoolExecutor] = {}
         self._woken: set[int] = set()
@@ -160,6 +162,11 @@ class MacBackend:
         app = await self._find_or_launch(target)
         surface = SurfaceId(f"mac:{app.pid}")
         self._surfaces[surface] = app
+        if self._show:
+            front = await asyncio.to_thread(frontmost_bundle)
+            failed = await asyncio.to_thread(applist.bring_into_view, app, front)
+            if failed is not None:
+                log.warning("could not show %s: %s", app.name, failed)
         await self._wake(app)
         return await self.describe(surface)
 

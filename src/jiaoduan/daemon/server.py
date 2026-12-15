@@ -88,7 +88,7 @@ def build_backends() -> dict[str, Backend]:
         except ImportError as exc:
             log.info("macOS backend unavailable: %s", exc)
         else:
-            backends["mac"] = MacBackend()
+            backends["mac"] = MacBackend(show=show_browser())
     return backends
 
 
