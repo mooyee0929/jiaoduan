@@ -111,6 +111,7 @@ def build_server(client: Client) -> MCPServer[None]:
         value: str | None = None,
         expect: Expect = None,
         gate: str | None = None,
+        surface: str | None = None,
     ) -> str:
         """Act on a ref and report what changed.
 
@@ -121,9 +122,11 @@ def build_server(client: Client) -> MCPServer[None]:
         {"appears": {"role": "button", "name": "Next"}}, {"gone": "Loading"}, {"url": "regex"},
         {"request": {"method": "POST", "url": "regex"}}, {"download": "regex"},
         {"stable_ms": 500}.
+        surface: when given, refuse unless the ref is on that surface.
         """
         return await client.call(
-            "act", ref=ref, action=action, value=value, expect=expect, gate=gate
+            "act", ref=ref, action=action, value=value, expect=expect, gate=gate,
+            surface=surface,
         )
 
     @server.tool()

@@ -38,3 +38,8 @@ def test_act_offers_every_engine_action() -> None:
     schema = tools()["act"].input_schema["properties"]["action"]
     offered = set(schema.get("enum") or [option["const"] for option in schema["anyOf"]])
     assert offered == {kind.value for kind in ActionKind}
+
+
+def test_act_can_be_pinned_to_a_surface_as_from_the_cli() -> None:
+    properties = tools()["act"].input_schema["properties"]
+    assert "surface" in properties
