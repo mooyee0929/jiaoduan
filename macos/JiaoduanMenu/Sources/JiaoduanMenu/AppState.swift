@@ -132,6 +132,9 @@ final class AppState: ObservableObject {
         if previewViewers == 0 {
             previewTask?.cancel()
             previewTask = nil
+            // Pictures are only for open views; a few decoded tabs would otherwise stay resident.
+            previews = [:]
+            previewErrors = [:]
         }
     }
 
@@ -142,6 +145,7 @@ final class AppState: ObservableObject {
                 let data = try await Task.detached(priority: .utility) { [client] in
                     try client.fetchPreview(surface: id, width: 640)
                 }.value
+                if Task.isCancelled { return }
                 if let image = NSImage(data: data) {
                     previews[id] = image
                     previewErrors[id] = nil
@@ -150,8 +154,9 @@ final class AppState: ObservableObject {
                 previewErrors[id] = error.localizedDescription
             }
         }
-        for gone in Set(previews.keys).subtracting(tabs) {
+        for gone in Set(previews.keys).union(previewErrors.keys).subtracting(tabs) {
             previews[gone] = nil
+            previewErrors[gone] = nil
         }
     }
 
