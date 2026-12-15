@@ -140,8 +140,8 @@ async def run_tool(
     ):
         for number, step in enumerate(tool.steps, start=1):
             try:
-                summary = await _run_step(engine, agent, surface, step, bound, number, gate,
-                                          outputs)
+                summary = await _run_step(engine, agent, surface, tool, step, bound, number,
+                                          gate, outputs)
             except LayerError as exc:
                 if exc.code == COMMIT_GATED:
                     exc.hint = (
@@ -160,6 +160,7 @@ async def _run_step(
     engine: Engine,
     agent: str,
     surface: SurfaceId,
+    tool: Tool,
     step: Step,
     bound: Mapping[str, str],
     number: int,
@@ -193,7 +194,7 @@ async def _run_step(
             return f"read {len(text)} chars"
         result = await engine.act(
             agent, target.ref, "press", gate=gate if step.commit else None,
-            force_commit=step.commit,
+            commit_tool=tool.name if step.commit else None,
         )
         return result.splitlines()[0]
     assert isinstance(args, Mapping)

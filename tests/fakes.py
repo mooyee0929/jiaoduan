@@ -2,21 +2,35 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from typing import ClassVar
 
 from jiaoduan.core.model import (
     Action,
+    ActionKind,
     CommitFacts,
     Delivery,
+    Evidence,
     Handle,
     KeyContext,
     Mark,
+    Node,
     RawNode,
     Role,
     Settle,
     State,
     Surface,
     SurfaceId,
+)
+from jiaoduan.forms.schema import (
+    DriverContext,
+    Field,
+    FieldKind,
+    FormSupport,
+    Probe,
+    WidgetDriver,
+    WriteOutcome,
+    WriteStatus,
 )
 
 SURFACE = SurfaceId("fake:1")
@@ -39,6 +53,37 @@ def form(handle: Handle, name: str, *children: RawNode) -> RawNode:
     return RawNode(handle, Role.FORM, "form", name, children=list(children))
 
 
+class FakeTextDriver:
+    """Writes a textbox through the backend's perform and trusts that it took."""
+
+    name: ClassVar[str] = "text"
+    kind: ClassVar[FieldKind] = FieldKind.TEXT
+
+    def match(self, node: Node, probe: Probe) -> int:
+        return 5 if node.role is Role.TEXTBOX else 0
+
+    async def options(self, ctx: DriverContext, field: Field) -> tuple[str, ...]:
+        return ()
+
+    async def read(self, ctx: DriverContext, field: Field) -> str:
+        node = next((n for n in await ctx.nodes() if n.handle == field.handle), None)
+        return (node.value or "") if node is not None else ""
+
+    async def write(self, ctx: DriverContext, field: Field, value: str) -> WriteOutcome:
+        await ctx.act(field.handle, Action(ActionKind.SET, text=value), budget=0.0)
+        return WriteOutcome(WriteStatus.OK, value, Evidence.TREE)
+
+
+class FakeForms:
+    drivers: Sequence[WidgetDriver] = (FakeTextDriver(),)
+
+    async def probe(self, surface: SurfaceId, node: Node) -> Probe:
+        return Probe(tag=node.native_role)
+
+    async def extra_fields(self, ctx: DriverContext) -> list[Field]:
+        return []
+
+
 class FakeBackend:
     name = "fake"
 
@@ -53,6 +98,8 @@ class FakeBackend:
         self.settle_result = Settle(True, 10)
         self.delivery = Delivery.DELIVERED
         self.location = "fake://page"
+        self.kind = "fake"
+        self.forms: FormSupport | None = None
         self.closed: list[SurfaceId] = []
         self._sequence = 0
 
@@ -72,11 +119,11 @@ class FakeBackend:
     async def navigate(self, surface: SurfaceId, target: str) -> None:
         self.location = target
 
-    def form_support(self) -> None:
-        return None
+    def form_support(self) -> FormSupport | None:
+        return self.forms
 
     async def describe(self, surface: SurfaceId) -> Surface:
-        return Surface(surface, "fake", "Fake", self.location)
+        return Surface(surface, self.kind, "Fake", self.location)
 
     async def read_tree(self, surface: SurfaceId) -> list[RawNode]:
         return self.tree

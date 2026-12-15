@@ -26,6 +26,7 @@ from jiaoduan.core.errors import (
 )
 from jiaoduan.core.gate import commit_reason
 from jiaoduan.core.model import (
+    Delivery,
     Evidence,
     Frame,
     Gesture,
@@ -36,6 +37,7 @@ from jiaoduan.core.model import (
     SurfaceId,
 )
 from jiaoduan.core.trace import Trace, TraceRecord
+from jiaoduan.engine.acting import require_commit
 from jiaoduan.engine.outcome import failed_requests, replaced_view
 
 if TYPE_CHECKING:
@@ -76,8 +78,10 @@ async def look(engine: Engine, agent: str, surface: str | None, width: int) -> s
         else "this surface takes no pointer input; act on refs"
     )
     size = f"{pixel_width}x{pixel_height} picture"
-    text = f"{chosen} {render.quote(info.title, 80)} | {size}; {usage}"
-    return json.dumps({"text": engine.mask(text), "jpeg": picture.jpeg})
+    text = engine.received(
+        agent, info, engine.mask(f"{chosen} {render.quote(info.title, 80)} | {size}; {usage}")
+    )
+    return json.dumps({"text": text, "jpeg": picture.jpeg})
 
 
 def gesture_of(
@@ -121,13 +125,16 @@ async def pointer(
         before, _ = await engine.read_surface(agent, chosen)
         under = await _nodes_at(backend, frame, before, gesture.x, gesture.y)
         target = under[0] if under else None
+        committing = False
         if gesture.kind in _COMMITTING:
             landing = under
             if gesture.to is not None:
                 landing = await _nodes_at(backend, frame, before, *gesture.to)
-            await _check_commit(engine, agent, chosen, gesture, landing, gate)
+            committing = await _check_commit(engine, agent, chosen, gesture, landing, gate)
         mark = backend.begin(chosen)
         delivery = await backend.point(frame, gesture)
+        if committing and delivery is Delivery.DELIVERED:
+            engine.provenance.committed(agent, chosen)
         settle = await backend.settle(chosen, mark, settle_budget)
         engine.surfaces.claim_opened(agent, settle)
         after, sync = await engine.read_surface(agent, chosen)
@@ -141,9 +148,9 @@ async def pointer(
         ms=int((time.monotonic() - started) * 1000), delivery=delivery.value,
         evidence=Evidence.NONE.label, url=info.location,
     ))
-    return engine.mask(render.action_text(
+    return engine.received(agent, info, engine.mask(render.action_text(
         verb, target, delivery, Evidence.NONE, effect, (), warnings, view
-    ))
+    )))
 
 
 def _where(gesture: Gesture) -> str:
@@ -175,20 +182,25 @@ async def _check_commit(
     gesture: Gesture,
     landing: list[Node],
     token: str | None,
-) -> None:
+) -> bool:
+    """Whether the gesture commits; returns only once the gate lets it go ahead."""
     what = f"a {gesture.kind.value} at {_where(gesture)} on {surface} ({UNSEEN})"
+    label = ""
+    backend = engine.backend_for(surface)
     if landing:
-        backend = engine.backend_for(surface)
         for node in landing:
             if node.handle is None:
                 continue
             reason = commit_reason(node, await backend.commit_facts(surface, node.handle))
             if reason is not None:
                 what = f"a {gesture.kind.value} on {render.describe_node(node)} ({reason})"
+                label = node.name
                 break
         else:
-            return
-    engine.gate.require(
-        agent=agent, surface=surface, ref=None,
+            return False
+    require_commit(
+        engine, agent, surface, await backend.describe(surface), ref=None,
         action=f"pointer:{gesture.kind.value}@{_where(gesture)}", what=what, token=token,
+        label=label, blind=not landing,
     )
+    return True
