@@ -131,11 +131,17 @@ class Daemon:
 
     async def _apply_rules(self, agent: str, text: str) -> str:
         """Load rules once the person confirms them on the same check that approves a gate."""
-        ruleset = parse_rules(text, now=time.time())
-        async with self._approving:
-            await self.presence.confirm(sheet_reason(ruleset))
-            self.engine.gate.rules.load(ruleset, time.time())
-            self._ruleset = ruleset
+        try:
+            ruleset = parse_rules(text, now=time.time())
+            async with self._approving:
+                await self.presence.confirm(sheet_reason(ruleset))
+                self.engine.gate.rules.load(ruleset, time.time())
+                self._ruleset = ruleset
+        except LayerError as error:
+            self.activity.note(
+                agent, "rules_apply", "rules were not applied", error.message, code=error.code
+            )
+            raise
         line = applied_line(ruleset)
         self.activity.note(agent, "rules_apply", line)
         return line

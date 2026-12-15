@@ -116,12 +116,14 @@ class ActivityLog:
         *,
         surface: str | None = None,
         rule: str | None = None,
+        code: str | None = None,
     ) -> Entry:
         """An entry the daemon writes itself, not one an operation call describes."""
         self._seq += 1
         entry = Entry(
             seq=self._seq, time=time.time(), agent=agent, surface=surface, op=op,
-            summary=first_line(summary), outcome=first_line(outcome), ok=True, rule=rule,
+            summary=first_line(summary), outcome=first_line(outcome), ok=code is None,
+            code=code, rule=rule,
         )
         self._entries.append(entry)
         return entry

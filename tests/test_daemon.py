@@ -474,6 +474,11 @@ def test_rules_apply_loads_nothing_when_the_person_does_not_confirm(
             with pytest.raises(LayerError) as gated:
                 _submit(server)
             assert gated.value.code == "COMMIT_GATED"
+            entries = json.loads(await operator.call("activity"))["entries"]
+            refused = [e for e in entries if e["op"] == "rules_apply"]
+            assert len(refused) == 1 and refused[0]["agent"] == "cli"
+            assert refused[0]["ok"] is False and refused[0]["code"] == "COMMIT_DENIED"
+            assert refused[0]["summary"] == "rules were not applied"
 
     asyncio.run(scenario())
     assert len(person.asked) == 1
