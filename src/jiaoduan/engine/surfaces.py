@@ -161,8 +161,10 @@ async def dialog(
         raise LayerError(NOT_SUPPORTED, f"{chosen} has no JS dialogs")
     async with engine.surfaces.lock(chosen):
         dlg = await backend.respond_dialog(chosen, accept, text)
+        info = await backend.describe(chosen)
     verdict = "accepted" if accept else "dismissed"
-    return engine.mask(f"dialog {dlg.kind} {verdict}: {render.quote(dlg.message, 120)}")
+    answered = engine.mask(f"dialog {dlg.kind} {verdict}: {render.quote(dlg.message, 120)}")
+    return engine.received(agent, info, answered)
 
 
 def downloads(engine: Engine, agent: str, surface: str | None) -> str:
@@ -184,6 +186,7 @@ async def release(engine: Engine, agent: str, surface: str | None, close: bool) 
     state = engine.state(agent)
     state.refs.forget_surface(chosen)
     state.views.pop(chosen, None)
+    engine.provenance.released(agent, chosen)
     if state.current == chosen:
         state.current = None
     engine.claims.release(agent, chosen)
