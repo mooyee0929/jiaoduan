@@ -21,6 +21,10 @@ All notable changes to jiaoduan are listed here. The format follows [Keep a Chan
 - **Adapters:** a step marked `commit = true` goes to the gate as `adapter:<tool>`, so only a rule naming that adapter tool can approve it; a `press` rule does not.
 - **MCP:** the server instructions tell agents a commit may go through at once under a rule the person applied, or still return `COMMIT_GATED`.
 
+### Fixed
+
+- **Forms:** radio buttons inside a shadow root are one field named by their fieldset's legend. They were named after their first option, so `fill` could not find the question.
+
 ## [0.1.0] - 2026-12-14
 
 The first public release.
