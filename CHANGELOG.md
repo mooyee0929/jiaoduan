@@ -17,7 +17,7 @@ All notable changes to jiaoduan are listed here. The format follows [Keep a Chan
 
 ### Changed
 
-- **Commit gate:** a `COMMIT_GATED` message now carries provenance notes after the action: which sources the input copies text from, marking the untrusted ones, and which untrusted sources the agent has read.
+- **Commit gate:** a `COMMIT_GATED` message now carries provenance notes after the action: which sources the input copies text from, marking the untrusted ones, and which untrusted sources the agent has read. The authentication sheet, `jiaoduan gate list`, `watch` and the operator snapshot show the same notes.
 - **Adapters:** a step marked `commit = true` goes to the gate as `adapter:<tool>`, so only a rule naming that adapter tool can approve it; a `press` rule does not.
 - **MCP:** the server instructions tell agents a commit may go through at once under a rule the person applied, or still return `COMMIT_GATED`.
 

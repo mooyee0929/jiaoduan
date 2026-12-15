@@ -237,14 +237,14 @@ On Linux there is no authentication sheet yet, so `rules apply` needs `JIAODUAN_
 
 ### Provenance
 
-A page can hide instructions that talk an agent into copying data somewhere else. jiaoduan keeps track, per agent, of where the text it hands that agent comes from: `observe`, `read`, `form`, `fetch` and the reply to every action record the page's origin or `app:<name>`. A source is untrusted when it is neither in `trusted` nor the destination of the commit at hand. The destination is left out because an agent has to read the form it fills.
+A page can hide instructions that talk an agent into copying data somewhere else. jiaoduan keeps track, per agent, of where the text it hands that agent comes from: `observe`, `read`, `form`, `fetch` and the reply to every action record the page's origin or `app:<name>`. A page with no http(s) origin is recorded by its scheme (`file:`, `data:`, `about:`), so it is never trusted and never the destination. A source is untrusted when it is neither in `trusted` nor the destination of the commit at hand. The destination is left out because an agent has to read the form it fills.
 
 At each commit jiaoduan checks two things:
 
 - **What the agent read.** Once an agent has read any untrusted source, rules with `require_clean = true` stop applying to it, and its commits wait for a person. This lasts as long as the daemon runs, and evicting old text never makes an agent clean again.
 - **What it typed.** Values typed with `act` (`set`, `append`) and `fill` since the last commit on that surface are compared with the text the agent read. A run of 40 characters (after Unicode NFKC, case folding and collapsing whitespace) that also appears in a source other than the destination counts as copied from it, and the gate message names every source the input copies, marking the untrusted ones. `{{secret:…}}` and `{{totp:…}}` placeholders are cut out before anything is compared. Typed values stay only in the daemon's memory until the surface commits or is released, and are never written to traces or the activity log.
 
-When a commit waits for a person, the `COMMIT_GATED` message says what jiaoduan found, for example `…; the input copies text from https://forum.example (untrusted), app:Notes; this agent has read untrusted sources: https://forum.example`. These notes appear with or without rules; with none applied, nothing is trusted. They go to the agent, which is told to say what the action does before it asks you to approve. The authentication sheet, `jiaoduan gate list` and `watch` show the gate's description, not the notes.
+When a commit waits for a person, the `COMMIT_GATED` message says what jiaoduan found, for example `…; the input copies text from https://forum.example (untrusted), app:Notes; this agent has read untrusted sources: https://forum.example`. These notes appear with or without rules; with none applied, nothing is trusted. The agent gets them, and so do you: the authentication sheet, `jiaoduan gate list` and `watch` show them after the gate's description. The sheet is one line of at most 160 characters, so a long description can push the notes off its end; `watch` and `gate list` always show them in full.
 
 ---
 

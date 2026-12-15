@@ -630,3 +630,31 @@ def test_the_daemon_stays_up_while_rules_are_active_and_idles_out_after(
             raise AssertionError("the daemon stayed up after the rules expired")
 
     assert asyncio.run(scenario()) >= 0.9
+
+
+def test_the_person_sees_what_the_agent_read_before_approving(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = Person(approves=True)
+    tainted = Taint(read=("https://evil.example",), copied=(), untrusted_copied=())
+    note = "this agent has read untrusted sources: https://evil.example"
+
+    async def scenario() -> tuple[str, dict[str, Any]]:
+        async with running(tmp_path, monkeypatch, presence=person) as server, Client(
+            "menu", role="operator", spawn=False
+        ) as operator:
+            with pytest.raises(LayerError):
+                server.engine.gate.require(
+                    agent="w1", surface=SurfaceId("fake:1"), ref=None, action="press",
+                    what="press button Submit", token=None, where="https://boards.example",
+                    label="Submit", taint=tainted,
+                )
+            listed = await operator.call("gate_list")
+            snapshot = json.loads(await operator.call("operator_snapshot"))
+            await operator.call("gate_approve", id="g1")
+            return listed, snapshot
+
+    listed, snapshot = asyncio.run(scenario())
+    assert note in listed
+    assert snapshot["gates"][0]["notes"] == [note]
+    assert len(person.asked) == 1 and note in person.asked[0]

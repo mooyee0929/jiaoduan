@@ -65,6 +65,7 @@ def format_gate(gate: dict[str, Any], paint: Paint) -> str:
     return (
         f"\n{title}  {paint(_JADE, str(gate['agent']))} on {gate['surface']}\n"
         f"  {gate['what']}\n"
+        + "".join(f"  {paint(_GOLD, note)}\n" for note in gate.get("notes") or ())
     )
 
 

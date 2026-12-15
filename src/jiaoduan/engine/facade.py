@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping, Sequence
 from typing import Any
+from urllib.parse import urlsplit
 
 from jiaoduan.adapters.registry import AdapterRegistry
 from jiaoduan.core import prune
@@ -64,7 +65,7 @@ class Engine:
 
     def received(self, agent: str, info: Surface, text: str) -> str:
         """Remember that the agent was shown this text from that surface; returns the text."""
-        self.provenance.saw(agent, where_of(info.kind, info.location), text)
+        self.provenance.saw(agent, source_of(info), text)
         return text
 
     async def stop(self) -> None:
@@ -303,3 +304,12 @@ class Engine:
         return await oversight.operator_snapshot(
             self.surfaces, self.claims, self.gate, self._secret_store
         )
+
+
+def source_of(info: Surface) -> str:
+    """Where text the agent read came from. A web page with no http(s) origin (file:, data:,
+    about:) still counts, under its scheme, so it can never be trusted or the destination."""
+    where = where_of(info.kind, info.location)
+    if where or info.kind != "web":
+        return where
+    return f"{urlsplit(info.location).scheme.lower() or 'unknown'}:"

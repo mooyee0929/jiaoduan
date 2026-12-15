@@ -56,7 +56,8 @@ class Previewable(Protocol):
 
 def gate_list(gate: Gate) -> str:
     lines = [
-        f"{r.id} {r.agent} {r.surface} {r.what}" for r in gate.pending()
+        f"{r.id} {r.agent} {r.surface} {r.what}" + "".join(f"; {n}" for n in r.notes)
+        for r in gate.pending()
     ]
     return "\n".join(lines) or "no pending gates"
 
@@ -91,6 +92,7 @@ async def operator_snapshot(
             "ref": str(r.ref) if r.ref is not None else None,
             "action": r.action,
             "what": r.what,
+            "notes": list(r.notes),
             "created": r.created,
         }
         for r in gate.pending()

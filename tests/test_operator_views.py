@@ -313,3 +313,22 @@ def test_an_auto_approval_entry_carries_its_rule_and_no_gate() -> None:
                      surface="web:1", rule="r1")
     assert (entry.gate, entry.rule, entry.ok, entry.surface) == (None, "r1", True, "web:1")
     assert log.since(0)[0]["summary"] == "auto-approved g4 by rule r1"
+
+
+def test_watch_shows_what_the_agent_read_under_the_gate() -> None:
+    daemon = FakeDaemon()
+    lines: list[str] = []
+    note = "this agent has read untrusted sources: https://evil.example"
+
+    async def ask(_: str) -> str:
+        return ""
+
+    async def scenario() -> None:
+        watcher = Watcher(daemon, lines.append, ask=ask, color=False)
+        daemon.gates = [
+            {"id": "g1", "agent": "w1", "surface": "web:1", "what": "Submit", "notes": [note]}
+        ]
+        await watcher.step()
+
+    asyncio.run(scenario())
+    assert note in "\n".join(lines)

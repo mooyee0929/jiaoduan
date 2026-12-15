@@ -106,6 +106,20 @@ def test_every_way_of_reading_a_page_remembers_where_the_text_came_from(
     assert engine.provenance.taint("a", SURFACE, DEST, frozenset()).read == (EVIL,)
 
 
+@pytest.mark.parametrize("location, source", [
+    ("file:///Users/me/notes.html", "file:"),
+    ("data:text/html,<p>hi</p>", "data:"),
+    ("about:blank", "about:"),
+    ("", "unknown:"),
+])
+def test_a_page_with_no_web_origin_still_taints(location: str, source: str) -> None:
+    tree, _ = application()
+    engine, backend = make(tree)
+    backend.location = location
+    run(engine.observe("a", str(SURFACE)))
+    assert engine.provenance.taint("a", SURFACE, DEST, frozenset()).read == (source,)
+
+
 def test_a_rule_approves_a_press_on_its_origin_with_no_gate_filed() -> None:
     tree, _ = application()
     engine, backend = make(tree)

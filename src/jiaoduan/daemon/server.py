@@ -123,8 +123,9 @@ class Daemon:
         """Approve a pending gate once the person proves they are here, whoever asked."""
         async with self._approving:
             request = self.engine.gate.pending_request(gate_id)
+            notes = "".join(f"; {note}" for note in request.notes)
             await self.presence.confirm(
-                f"approve {request.what} ({request.agent} on {request.surface}, {gate_id})"
+                f"approve {request.what}{notes} ({request.agent} on {request.surface}, {gate_id})"
             )
             return self.engine.gate_approve(gate_id)
 
