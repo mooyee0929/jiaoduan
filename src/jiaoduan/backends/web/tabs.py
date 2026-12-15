@@ -34,7 +34,7 @@ class Tabs:
         context_id = await self._resolve_context(context)
         async with self._open_lock:
             blank = None if context_id is not None else await self._targets.blank_page()
-            page = blank or await self._targets.new_window(context_id=context_id)
+            page = blank or await self._targets.new_page(context_id=context_id)
             page.reserved = True
         await page.ready.wait()
         if guard:

@@ -98,6 +98,7 @@ class WebBackend:
             self._downloads_dir,
             net_gate=self._options.net_gate,
             commit_policy=self._options.commit_policy,
+            in_tabs=not self._options.headless,
         )
         self._tabs = Tabs(
             lambda: self._connection, self._targets, page_guard=self._options.page_guard

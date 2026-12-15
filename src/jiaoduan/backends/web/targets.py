@@ -29,8 +29,10 @@ class Targets:
         *,
         net_gate: bool,
         commit_policy: Policy,
+        in_tabs: bool = False,
     ) -> None:
         self._connection = connection
+        self._in_tabs = in_tabs
         self._downloads_dir = downloads_dir
         self._net_gate = net_gate
         self._commit_policy = commit_policy
@@ -55,8 +57,15 @@ class Targets:
             None,
         )
 
-    async def new_window(self, *, context_id: str | None = None) -> Page:
-        params: JsonObject = {"url": "about:blank", "newWindow": True, "background": True}
+    async def new_page(self, *, context_id: str | None = None) -> Page:
+        """A blank page: a tab of the one window a person watches, else a window of its own.
+
+        A separate cookie context always gets its own window; Chrome cannot mix them in one.
+        """
+        as_tab = self._in_tabs and context_id is None
+        params: JsonObject = {
+            "url": "about:blank", "newWindow": not as_tab, "background": not as_tab,
+        }
         if context_id is not None:
             params["browserContextId"] = context_id
         created = await self._connection().send("Target.createTarget", params)
@@ -65,7 +74,7 @@ class Targets:
             if page is not None:
                 return page
             await asyncio.sleep(0.01)
-        raise LayerError(BACKEND_UNAVAILABLE, "the new window did not attach")
+        raise LayerError(BACKEND_UNAVAILABLE, "the new page did not attach")
 
     def _spawn(self, work: Awaitable[None]) -> None:
         async def runner() -> None:
