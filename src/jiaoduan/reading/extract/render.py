@@ -52,5 +52,5 @@ def format_extraction(
         header.append(f"note: {ext.hidden_count} hidden text block(s) omitted")
     full = "\n\n".join(["\n".join(header), body]).strip()
     if len(full) > max_chars:
-        return full[:max_chars] + "\n\n…(truncated; pass higher max_chars)"
+        return full[:max_chars] + "\n\n…(truncated; raise max_chars, or --max-chars in the CLI)"
     return full

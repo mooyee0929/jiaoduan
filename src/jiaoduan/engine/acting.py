@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 DEFAULT_SETTLE = 2.0
 ARM_MS = 2500
 _ACTIONS = {kind.value: kind for kind in ActionKind}
+_ALIASES = {"click": ActionKind.PRESS}
 
 
 async def act(
@@ -49,10 +50,16 @@ async def act(
     gate: str | None,
     settle_budget: float,
     force_commit: bool,
+    on_surface: str | None = None,
 ) -> str:
     state = engine.state(agent)
     entry = state.refs.lookup(ref)
     surface = entry.surface
+    if on_surface is not None and SurfaceId(on_surface) != surface:
+        raise LayerError(
+            INVALID_ARGS, f"{ref} is on {surface}, not {on_surface}",
+            hint=f"observe {on_surface} for its refs",
+        )
     engine.claims.acquire(agent, surface)
     state.current = surface
     kind = _action_kind(action)
@@ -218,7 +225,7 @@ async def _check_commit(
 
 
 def _action_kind(action: str) -> ActionKind:
-    kind = _ACTIONS.get(action)
+    kind = _ACTIONS.get(action) or _ALIASES.get(action)
     if kind is None:
         raise LayerError(INVALID_ARGS, f"unknown action {action!r}; one of {sorted(_ACTIONS)}")
     return kind

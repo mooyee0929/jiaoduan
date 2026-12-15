@@ -50,6 +50,7 @@ def _parser() -> argparse.ArgumentParser:
     acted.add_argument("value", nargs="?")
     acted.add_argument("--expect", help="JSON postcondition")
     acted.add_argument("--gate")
+    acted.add_argument("--surface", help="refuse unless the ref is on this surface")
 
     keyed = commands.add_parser("key", help="send key chords")
     keyed.add_argument("keys")
@@ -68,6 +69,7 @@ def _parser() -> argparse.ArgumentParser:
         "--mode", choices=["markdown", "tables", "records"], default="markdown"
     )
     fetched.add_argument("--browser", action="store_true", help="skip direct HTTP and use Chrome")
+    fetched.add_argument("--max-chars", type=int, default=8000)
 
     dlg = commands.add_parser("dialog", help="answer a pending alert/confirm/prompt dialog")
     dlg.add_argument("decision", choices=["accept", "dismiss"])
@@ -233,7 +235,7 @@ async def _dispatch(options: argparse.Namespace) -> str:
         if command == "act":
             return await client.call(
                 "act", ref=options.ref, action=options.action, value=options.value,
-                expect=_json(options.expect), gate=options.gate,
+                expect=_json(options.expect), gate=options.gate, surface=options.surface,
             )
         if command == "key":
             return await client.call(
@@ -246,7 +248,8 @@ async def _dispatch(options: argparse.Namespace) -> str:
             )
         if command == "fetch":
             return await client.call(
-                "fetch", url=options.url, mode=options.mode, fast=not options.browser
+                "fetch", url=options.url, mode=options.mode, fast=not options.browser,
+                max_chars=options.max_chars,
             )
         if command == "dialog":
             return await client.call(

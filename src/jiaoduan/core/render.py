@@ -148,7 +148,7 @@ def action_text(
         prompt_hint = f" default={quote(dlg.default_prompt, 60)}" if dlg.default_prompt else ""
         lines.append(
             f"dialog {dlg.kind}: {quote(dlg.message, 160)}{prompt_hint} "
-            "(respond with dialog(accept=true|false, text=...))"
+            "(respond with dialog: accept or dismiss, optional text for a prompt)"
         )
     for err in effect.settle.errors[:5]:
         lines.append(f"page_error: {one_line(err, 200)}")

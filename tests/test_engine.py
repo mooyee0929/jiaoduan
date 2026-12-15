@@ -99,6 +99,32 @@ def test_commit_buttons_stop_at_the_gate_until_a_person_approves() -> None:
     assert len(backend.performed) == 1 and backend.armed
 
 
+def test_click_is_accepted_as_press() -> None:
+    engine, backend = make([button(1, "Go")])
+
+    async def scenario() -> str:
+        seen = await engine.observe("a", str(SURFACE))
+        return await engine.act("a", ref_of(seen, "Go"), "click")
+
+    assert "press button" in run(scenario())
+    assert [action.kind for _, action in backend.performed] == [ActionKind.PRESS]
+
+
+def test_act_refuses_a_ref_from_another_surface() -> None:
+    engine, backend = make([button(1, "Go")])
+
+    async def scenario() -> str:
+        seen = await engine.observe("a", str(SURFACE))
+        ref = ref_of(seen, "Go")
+        with pytest.raises(LayerError) as caught:
+            await engine.act("a", ref, "press", surface="web:99")
+        assert caught.value.code == "INVALID_ARGS" and "not web:99" in caught.value.message
+        assert backend.performed == []
+        return await engine.act("a", ref, "press", surface=str(SURFACE))
+
+    assert "press button" in run(scenario())
+
+
 def test_toggle_already_in_state_sends_nothing() -> None:
     from jiaoduan.core.model import Role, State
 

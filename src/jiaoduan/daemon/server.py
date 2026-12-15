@@ -153,7 +153,7 @@ class Daemon:
         async def act(agent: str, a: JsonObject) -> str:
             return await engine.act(
                 agent, str(a["ref"]), str(a["action"]), a.get("value"),
-                jsonable_expect(a.get("expect")), a.get("gate"),
+                jsonable_expect(a.get("expect")), a.get("gate"), surface=a.get("surface"),
             )
 
         async def key(agent: str, a: JsonObject) -> str:

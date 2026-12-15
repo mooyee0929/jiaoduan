@@ -158,10 +158,11 @@ class Engine:
         gate: str | None = None,
         settle_budget: float = DEFAULT_SETTLE,
         force_commit: bool = False,
+        surface: str | None = None,
     ) -> str:
         return await acting.act(
             self, self._trace, agent, ref, action, value, expect, gate, settle_budget,
-            force_commit,
+            force_commit, surface,
         )
 
     async def key(

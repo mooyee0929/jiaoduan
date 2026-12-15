@@ -20,3 +20,10 @@ def test_tabs_lost_on_empty_daemon() -> None:
 def test_login_force_flag() -> None:
     assert _parser().parse_args(["login"]).force is False
     assert _parser().parse_args(["login", "--force", "https://x.test"]).force is True
+
+
+def test_fetch_and_act_take_the_flags_their_hints_name() -> None:
+    parser = _parser()
+    assert parser.parse_args(["fetch", "example.com", "--max-chars", "20000"]).max_chars == 20000
+    assert parser.parse_args(["fetch", "example.com"]).max_chars == 8000
+    assert parser.parse_args(["act", "e2", "press", "--surface", "web:3"]).surface == "web:3"
