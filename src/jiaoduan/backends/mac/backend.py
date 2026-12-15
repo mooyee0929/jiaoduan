@@ -154,6 +154,11 @@ def _gesture(
         screen.scroll(x, y, lines)
 
 
+def _box(box: tuple[float, float, float, float]) -> str:
+    x, y, width, height = box
+    return f"{width:g}x{height:g} at ({x:g}, {y:g})"
+
+
 def _window_nodes(nodes: list[RawNode]) -> int:
     stack = [n for n in nodes if n.native_role != "AXMenuBar"]
     count = 0
@@ -527,10 +532,17 @@ class MacBackend:
         """Real input: brings the app to the front and moves the pointer, then puts it back."""
         app = self._app(frame.surface)
         current = await asyncio.to_thread(self.screen.window, frame.window)
-        where = (frame.x, frame.y, frame.width, frame.height)
-        if current is None or (current.x, current.y, current.width, current.height) != where:
+        if current is None:
             raise LayerError(
-                STALE_REF, "the window moved, changed size or closed since look",
+                NOT_ACTIONABLE, "the window from look is not on screen now",
+                hint="it was closed, minimised or is on another Space; bring it back, then look",
+            )
+        where = (frame.x, frame.y, frame.width, frame.height)
+        now = (current.x, current.y, current.width, current.height)
+        if now != where:
+            raise LayerError(
+                STALE_REF, "the window moved or changed size since look: "
+                f"{_box(where)} then, {_box(now)} now",
                 hint="call look again and use its coordinates",
             )
         targets = [(gesture.x, gesture.y), *([gesture.to] if gesture.to else [])]
@@ -551,8 +563,8 @@ class MacBackend:
                 )
             self.screen.activate(app.pid)
             for (x, y), (screen_x, screen_y) in zip(targets, on_screen, strict=True):
-                top = self.api.element_at(None, screen_x, screen_y)
-                if top is None or self.api.pid_of(top) != app.pid:
+                top = self.screen.window_at(screen_x, screen_y)
+                if top is None or top.pid != app.pid:
                     raise LayerError(
                         NOT_ACTIONABLE, f"({x:g}, {y:g}) is covered by another app's window",
                         hint="call look again; the input would land in the other app",

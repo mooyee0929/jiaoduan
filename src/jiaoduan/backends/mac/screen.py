@@ -49,6 +49,10 @@ class Screen(Protocol):
 
     def window(self, window_id: int) -> WindowInfo | None: ...
 
+    def window_at(self, x: float, y: float) -> WindowInfo | None:
+        """The frontmost ordinary window under a screen point."""
+        ...
+
     def capture(self, window: WindowInfo, scale: float) -> str:
         """A base64 JPEG of the window at its size in points times scale."""
         ...
@@ -109,6 +113,14 @@ class SystemScreen:
 
     def window(self, window_id: int) -> WindowInfo | None:
         return next((w for w in self._windows() if w.id == window_id), None)
+
+    def window_at(self, x: float, y: float) -> WindowInfo | None:
+        # Ordinary windows only: the Dock keeps an invisible window over the whole screen that
+        # clicks pass through, and an accessibility hit test reports it as covering everything.
+        return next((
+            w for w in self._windows()
+            if w.x <= x < w.x + w.width and w.y <= y < w.y + w.height
+        ), None)
 
     def capture(self, window: WindowInfo, scale: float) -> str:
         if not self.can_record():

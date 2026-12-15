@@ -252,15 +252,11 @@ class Element:
 
 
 class PointAX:
-    def __init__(self, inside: Element, on_top: Element) -> None:
+    def __init__(self, inside: Element) -> None:
         self.inside = inside
-        self.on_top = on_top
 
-    def element_at(self, pid: int | None, x: float, y: float) -> Any:
-        return self.inside if pid is not None else self.on_top
-
-    def pid_of(self, element: Any) -> int | None:
-        return int(element.pid)
+    def element_at(self, pid: int, x: float, y: float) -> Any:
+        return self.inside
 
     def attribute(self, element: Any, name: str) -> Any:
         return element.attributes.get(name)
@@ -269,6 +265,7 @@ class PointAX:
 class FakeScreen:
     def __init__(self, window: WindowInfo) -> None:
         self.current: WindowInfo | None = window
+        self.on_top: WindowInfo | None = window
         self.calls: list[tuple[str, Sequence[Any]]] = []
         self.home = (5.0, 5.0)
 
@@ -283,6 +280,9 @@ class FakeScreen:
 
     def window(self, window_id: int) -> WindowInfo | None:
         return self.current
+
+    def window_at(self, x: float, y: float) -> WindowInfo | None:
+        return self.on_top
 
     def capture(self, window: WindowInfo, scale: float) -> str:
         self.calls.append(("capture", (scale,)))
@@ -316,10 +316,10 @@ WINDOW = WindowInfo(id=9, pid=7, x=100.0, y=50.0, width=800.0, height=600.0)
 def mac(window: WindowInfo = WINDOW, covered: bool = False) -> tuple[Any, FakeScreen, Frame]:
     from jiaoduan.backends.mac.backend import MacBackend
 
-    canvas = Element("AXGroup")
-    on_top = Element("AXWindow", pid=99) if covered else canvas
     screen = FakeScreen(window)
-    backend = MacBackend(PointAX(canvas, on_top), screen)  # type: ignore[arg-type]
+    if covered:
+        screen.on_top = WindowInfo(id=4, pid=99, x=0.0, y=0.0, width=1920.0, height=1080.0)
+    backend = MacBackend(PointAX(Element("AXGroup")), screen)  # type: ignore[arg-type]
     surface = SurfaceId("mac:7")
     backend._surfaces[surface] = apps.RunningApp(7, "Paint", "com.example.Paint", "", True)
     picture = run(backend.look(surface, 400))
@@ -344,6 +344,15 @@ def test_a_mac_hover_leaves_the_pointer_where_it_hovers() -> None:
     backend, screen, frame = mac()
     run(backend.point(frame, Gesture(GestureKind.HOVER, 40, 20)))
     assert screen.calls[-1] == ("move", (180.0, 90.0))
+
+
+def test_a_window_that_left_the_screen_is_named_as_such() -> None:
+    backend, screen, frame = mac()
+    screen.current = None
+    with pytest.raises(LayerError) as caught:
+        run(backend.point(frame, Gesture(GestureKind.CLICK, 40, 20)))
+    assert caught.value.code == "NOT_ACTIONABLE" and "not on screen" in caught.value.message
+    assert "another Space" in (caught.value.hint or "")
 
 
 def test_a_moved_window_needs_a_new_look() -> None:
