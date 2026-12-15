@@ -219,13 +219,16 @@ def _check_approval() -> DiagnosticCheck:
         return DiagnosticCheck(
             "approval",
             "warn",
-            "JIAODUAN_APPROVE=none: any process running as you can approve a commit gate",
-            "an agent with a shell can approve its own gates; unset JIAODUAN_APPROVE on macOS",
+            "JIAODUAN_APPROVE=none: any process running as you can approve a commit gate "
+            "or apply rules that approve commits without a person",
+            "an agent with a shell can approve its own gates and apply its own rules; "
+            "unset JIAODUAN_APPROVE on macOS",
         )
     if isinstance(check, Unavailable):
         return DiagnosticCheck("approval", "fail", check.why, check.hint)
     return DiagnosticCheck(
-        "approval", "ok", "commit gates ask for Touch ID or your login password"
+        "approval", "ok",
+        "commit gates and `jiaoduan rules apply` ask for Touch ID or your login password"
     )
 
 

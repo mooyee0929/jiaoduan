@@ -2,7 +2,8 @@
 
 A Chrome controlled over a pipe has exactly one owner, so several agents can only share a
 browser through a single process. Claims live here too, which means a dropped connection
-releases them with no cleanup step.
+releases them with no cleanup step. So do the rules a person applied: they are never read from
+a file again, and the daemon stays up while they are in force so they do not vanish.
 """
 
 from __future__ import annotations
@@ -34,11 +35,13 @@ from jiaoduan.core.errors import (
     PERMISSION_DENIED,
     LayerError,
 )
-from jiaoduan.core.gate import POLICY_ENV, Gate, Policy
+from jiaoduan.core.gate import POLICY_ENV, Gate, GateRequest, Policy
 from jiaoduan.core.model import Backend, Delivery
+from jiaoduan.core.rules import RuleSet, parse_rules
 from jiaoduan.core.trace import Trace
 from jiaoduan.daemon.activity import WATCHED_OPS, ActivityLog
 from jiaoduan.daemon.presence import TOUCH_ID, PresenceCheck, default_presence
+from jiaoduan.daemon.rule_views import applied_line, sheet_reason, status_payload, status_text
 from jiaoduan.daemon.settings import load as load_settings
 from jiaoduan.daemon.settings import pointer_enabled
 from jiaoduan.engine import Engine, jsonable_expect
@@ -103,6 +106,8 @@ class Daemon:
         self.engine = engine
         self.presence = presence or default_presence()
         self.activity = ActivityLog()
+        self.engine.gate.on_auto = self._auto_approved
+        self._ruleset: RuleSet | None = None
         self._approving = asyncio.Lock()
         self._idle_seconds = idle_seconds
         self._connections: dict[str, int] = defaultdict(int)
@@ -122,6 +127,37 @@ class Daemon:
                 f"approve {request.what} ({request.agent} on {request.surface}, {gate_id})"
             )
             return self.engine.gate_approve(gate_id)
+
+    async def _apply_rules(self, agent: str, text: str) -> str:
+        """Load rules once the person confirms them on the same check that approves a gate."""
+        ruleset = parse_rules(text, now=time.time())
+        async with self._approving:
+            await self.presence.confirm(sheet_reason(ruleset))
+            self.engine.gate.rules.load(ruleset, time.time())
+            self._ruleset = ruleset
+        line = applied_line(ruleset)
+        self.activity.note(agent, "rules_apply", line)
+        return line
+
+    def _clear_rules(self, agent: str) -> str:
+        had = self.engine.gate.rules.active(time.time())
+        self.engine.gate.rules.clear()
+        self._ruleset = None
+        line = "cleared the rules; every commit waits for a person" if had else (
+            "no rules were active; every commit waits for a person"
+        )
+        self.activity.note(agent, "rules_clear", line)
+        return line
+
+    def _rules_status(self) -> dict[str, Any]:
+        return status_payload(self.engine.gate.rules, self._ruleset, time.time())
+
+    def _auto_approved(self, request: GateRequest) -> None:
+        """Runs inside Gate.require after the quota is used, so it only appends in memory."""
+        self.activity.note(
+            request.agent, "auto", f"auto-approved {request.id} by rule {request.rule}",
+            request.what, surface=str(request.surface), rule=request.rule,
+        )
 
     def _operations(self) -> dict[str, Op]:
         engine = self.engine
@@ -304,13 +340,30 @@ class Daemon:
                 "approval_check": self.presence.name,
                 "agents": self._agent_names(),
                 **snapshot,
+                "rules": self._rules_status(),
             }
             return json.dumps(payload, ensure_ascii=False)
+
+        async def rules_apply(agent: str, a: JsonObject) -> str:
+            text = a["text"]
+            if not isinstance(text, str):
+                raise LayerError(INVALID_ARGS, "rules_apply needs text, the rules file's content")
+            return await self._apply_rules(agent, text)
+
+        async def rules_status(_: str, a: JsonObject) -> str:
+            payload = self._rules_status()
+            if a.get("json"):
+                return json.dumps(payload, ensure_ascii=False)
+            return status_text(payload)
+
+        async def rules_clear(agent: str, __: JsonObject) -> str:
+            return self._clear_rules(agent)
 
         return {
             "gate_list": gate_list, "gate_approve": gate_approve, "gate_reject": gate_reject,
             "shutdown": shutdown, "reports": reports, "operator_snapshot": operator_snapshot,
-            "activity": activity, "preview": preview,
+            "activity": activity, "preview": preview, "rules_apply": rules_apply,
+            "rules_status": rules_status, "rules_clear": rules_clear,
         }
 
     async def handle(self, agent: str, operator: bool, request: JsonObject) -> JsonObject:
@@ -390,6 +443,8 @@ class Daemon:
     async def _watch_idle(self) -> None:
         while not self._stop.is_set():
             await asyncio.sleep(min(_IDLE_CHECK, self._idle_seconds))
+            if self.engine.gate.rules.active(time.time()):
+                continue
             quiet = time.monotonic() - self._last_active
             if not any(self._connections.values()) and quiet >= self._idle_seconds:
                 log.info("no clients for %.0fs; stopping", quiet)

@@ -1,7 +1,8 @@
 """What the agents did, kept briefly so a person can watch it: `jiaoduan watch` and the menu app.
 
-Only operations that change something are kept, with a one-line summary each. Text an agent
-types is never stored, only its length: it can be personal data or a password.
+Only operations that change something are kept, with a one-line summary each, along with
+commits a rule approved and rules being applied or cleared. Text an agent types is never
+stored, only its length: it can be personal data or a password.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ class Entry:
     ok: bool
     code: str | None = None
     gate: str | None = None
+    rule: str | None = None
 
 
 def describe(op: str, args: dict[str, Any]) -> str:
@@ -101,6 +103,25 @@ class ActivityLog:
             seq=self._seq, time=time.time(), agent=agent, surface=surface, op=op,
             summary=first_line(describe(op, args)), outcome=first_line(outcome), ok=ok,
             code=code, gate=gate if gate is not None else _gate_id(code, outcome),
+        )
+        self._entries.append(entry)
+        return entry
+
+    def note(
+        self,
+        agent: str,
+        op: str,
+        summary: str,
+        outcome: str = "",
+        *,
+        surface: str | None = None,
+        rule: str | None = None,
+    ) -> Entry:
+        """An entry the daemon writes itself, not one an operation call describes."""
+        self._seq += 1
+        entry = Entry(
+            seq=self._seq, time=time.time(), agent=agent, surface=surface, op=op,
+            summary=first_line(summary), outcome=first_line(outcome), ok=True, rule=rule,
         )
         self._entries.append(entry)
         return entry
