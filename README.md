@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
-  <img src="docs/assets/logo.svg" alt="jiaoduan logo: a one-horned qilin curled into a circle around a camera shutter, above the wordmark JIAODUAN, AI BROWSER" width="360">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mooyee0929/jiaoduan/main/docs/assets/logo-dark.svg">
+  <img src="https://raw.githubusercontent.com/mooyee0929/jiaoduan/main/docs/assets/logo.svg" alt="jiaoduan logo: a one-horned qilin curled into a circle around a camera shutter, above the wordmark JIAODUAN, AI BROWSER" width="360">
 </picture>
 
 # jiaoduan · 角端
@@ -17,11 +17,11 @@
 ![MCP + CLI](https://img.shields.io/badge/protocol-MCP%20%2B%20CLI-3FB950?style=flat-square)
 ![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial-orange?style=flat-square)
 
-[Quick Start](#quick-start) · [Why jiaoduan](#why-jiaoduan) · [Tools](#tools) · [Benchmarks](#benchmark) · [Architecture](docs/architecture.md)
+[Quick Start](#quick-start) · [Why jiaoduan](#why-jiaoduan) · [Tools](#tools) · [Benchmarks](#benchmark) · [Architecture](https://github.com/mooyee0929/jiaoduan/blob/main/docs/architecture.md)
 
 <br>
 
-<img src="docs/assets/demo.gif" alt="jiaoduan animated demo: form inspection, autofill trap detection, human commit gate, and network-verified submission" width="100%">
+<img src="https://raw.githubusercontent.com/mooyee0929/jiaoduan/main/docs/assets/demo.gif" alt="jiaoduan animated demo: form inspection, autofill trap detection, human commit gate, and network-verified submission" width="100%">
 
 <sub><b>Watch it work:</b> Left shows the real page (zero screenshots sent to the LLM). Right shows the agent inspecting the form, catching a late autofill trap, pausing at the human Commit Gate, and verifying <code>POST /api/submit 200</code>.</sub>
 
@@ -31,7 +31,7 @@
 
 ## Why jiaoduan
 
-<img src="docs/assets/why-vs-screenshots.svg" alt="Message sequence chart: a snapshot agent loops about 105 calls receiving the whole page each time, while jiaoduan fills the form in two fill() calls and reports a mismatch" width="100%">
+<img src="https://raw.githubusercontent.com/mooyee0929/jiaoduan/main/docs/assets/why-vs-screenshots.svg" alt="Message sequence chart: a snapshot agent loops about 105 calls receiving the whole page each time, while jiaoduan fills the form in two fill() calls and reports a mismatch" width="100%">
 
 <sub><b>Figure 1.</b> The same 11-field job application, drawn as a message sequence. In (a) every call returns the whole page (thick pink arrows; width ≈ payload) and nothing re-reads what was typed, so a script that turns "Ada" into "AdaAda" can slip through. In (b) the model makes two <code>fill</code> calls: jiaoduan writes fields in kind order, waits 0.8 s, reads everything back and names the field that changed. Arrows are schematic; the Σ rows are per-run means from <code>bench/published/2026-11-09.jsonl</code>.</sub>
 
@@ -46,7 +46,7 @@
 
 ## How It Works
 
-<img src="docs/assets/how-it-works.svg" alt="Architecture: MCP clients reach the jiaoduand daemon over stdio and a unix socket; the daemon drives a direct HTTP reader, Chrome over a CDP pipe, and macOS apps; the commit gate and secrets straddle a trust boundary with the operator's terminal below it" width="100%">
+<img src="https://raw.githubusercontent.com/mooyee0929/jiaoduan/main/docs/assets/how-it-works.svg" alt="Architecture: MCP clients reach the jiaoduand daemon over stdio and a unix socket; the daemon drives a direct HTTP reader, Chrome over a CDP pipe, and macOS apps; the commit gate and secrets straddle a trust boundary with the operator's terminal below it" width="100%">
 
 <sub><b>Figure 2.</b> Process layout and the path of one submit. (1) An MCP client or plan worker calls a tool over stdio; <code>jiaoduan-mcp</code> forwards it to the daemon over a unix socket. (2) The engine resolves the <code>[eN]</code> ref and checks who holds the surface. (3) A submit-like action stops at the commit gate. (4) The operator approves it from their terminal or the menu bar app, and the daemon asks for Touch ID or the login password. (5) The click goes to Chrome over the CDP pipe, and the API response becomes the action's evidence. The dashed red line is the trust boundary; hatched halves of a module can only be driven from below it.</sub>
 
@@ -54,7 +54,7 @@
 - **Action & Verification Engine (`form`, `fill`, `act`)** — Keeps semantic `[eN]` refs working across React re-renders, runs framework-aware drivers, verifies the actual DOM + network response, and surfaces JS/console/500 error bodies immediately.
 - **Human Safety Boundary** — Irreversible steps block at the Commit Gate until a person passes the macOS authentication sheet, which no process can answer for them; credentials are injected origin-locked from Keychain and redacted before the model sees any output.
 
-<img src="docs/assets/commit-gate.svg" alt="Commit gate protocol: act on a submit button returns COMMIT_GATED g3, the operator runs jiaoduan gate approve g3 and passes Touch ID, and the repeated act with gate=g3 clicks and reports evidence network" width="100%">
+<img src="https://raw.githubusercontent.com/mooyee0929/jiaoduan/main/docs/assets/commit-gate.svg" alt="Commit gate protocol: act on a submit button returns COMMIT_GATED g3, the operator runs jiaoduan gate approve g3 and passes Touch ID, and the repeated act with gate=g3 clicks and reports evidence network" width="100%">
 
 <sub><b>Figure 3.</b> The commit-gate protocol. The first <code>act</code> on a submit button returns <code>COMMIT_GATED</code> and nothing reaches the site. Approval needs the person at the macOS authentication sheet, which the daemon shows whichever client asked, and the token it produces works once, for the same agent, surface and ref. With <code>JIAODUAN_NET_GATE=1</code> the gate also covers requests a page sends without a button press.</sub>
 
@@ -153,7 +153,7 @@ Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`
 
 ## Benchmark
 
-<img src="docs/assets/benchmark.svg" alt="Grouped bar chart of input tokens per task for arms A to D on a log scale, plus pass totals per arm" width="100%">
+<img src="https://raw.githubusercontent.com/mooyee0929/jiaoduan/main/docs/assets/benchmark.svg" alt="Grouped bar chart of input tokens per task for arms A to D on a log scale, plus pass totals per arm" width="100%">
 
 <sub><b>Figure 4.</b> Benchmark of 2026-11-09 (<code>claude-sonnet-5-5</code>, 3 runs per cell). (a) Mean input tokens per run, log scale. Red labels give runs passed where fewer than 3/3; green labels give arm D against arm B. jiaoduan is not the cheapest on every read-only task (<code>orders-count</code>, <code>doc-lookup</code>). (b) Pass totals per arm.</sub>
 
@@ -167,7 +167,7 @@ Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`
 <details>
 <summary><b>Full benchmark breakdown: 10 tasks, 34 rows, parallel multi-agent timings &amp; methodology (2026-11-09)</b></summary>
 
-`bench/` compares all four arms on identical tasks using `claude-sonnet-5-5`, Playwright MCP `0.0.83`, Chrome `157`, 3 runs per cell, with no built-in tools and no arbitrary page JavaScript. Raw records: [`bench/published/2026-11-09.jsonl`](bench/published/2026-11-09.jsonl) (99 runs) and [`2026-11-09-superseded.jsonl`](bench/published/2026-11-09-superseded.jsonl) (36 runs).
+`bench/` compares all four arms on identical tasks using `claude-sonnet-5-5`, Playwright MCP `0.0.83`, Chrome `157`, 3 runs per cell, with no built-in tools and no arbitrary page JavaScript. Raw records: [`bench/published/2026-11-09.jsonl`](https://github.com/mooyee0929/jiaoduan/blob/main/bench/published/2026-11-09.jsonl) (99 runs) and [`2026-11-09-superseded.jsonl`](https://github.com/mooyee0929/jiaoduan/blob/main/bench/published/2026-11-09-superseded.jsonl) (36 runs).
 
 | Task | Platform | Kind | What it tests |
 | --- | --- | --- | --- |
@@ -226,7 +226,7 @@ Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`
 
 ## Architecture
 
-Figure 2 shows the process layout. See [docs/architecture.md](docs/architecture.md) for full details on ref rebinding, DOM mutation caching, form drivers, data-only TOML adapters, and multi-agent plans.
+Figure 2 shows the process layout. See [docs/architecture.md](https://github.com/mooyee0929/jiaoduan/blob/main/docs/architecture.md) for full details on ref rebinding, DOM mutation caching, form drivers, data-only TOML adapters, and multi-agent plans.
 
 <details>
 <summary><b>Form drivers, TOML adapters &amp; multi-agent plans</b></summary>
@@ -235,7 +235,7 @@ Figure 2 shows the process layout. See [docs/architecture.md](docs/architecture.
 
 `fill` executes fields in a fixed order (`file` → `text`/`number`/`date`/`range`/`richtext` → `select` → `combobox`/`listbox` → `radio`/`buttons`/`toggle`), lingers 0.8 s, then re-reads every field to catch late mutations (such as doubling autofill) and newly revealed fields.
 
-<img src="docs/assets/fill-timeline.svg" alt="Timeline of one fill call: fields written by kind, a page script doubles f1 and a new field f12 appears during the 0.8 second linger, and the re-read reports both" width="100%">
+<img src="https://raw.githubusercontent.com/mooyee0929/jiaoduan/main/docs/assets/fill-timeline.svg" alt="Timeline of one fill call: fields written by kind, a page script doubles f1 and a new field f12 appears during the 0.8 second linger, and the re-read reports both" width="100%">
 
 <sub><b>Figure 5.</b> One <code>fill()</code> call, schematic time axis. While jiaoduan lingers, a page script rewrites f1 and a conditional field f12 appears; the final read-back reports both in the same reply.</sub>
 
@@ -306,12 +306,12 @@ uv run pytest -m mac           # real Accessibility against a Cocoa fixture app
 uv run mypy && uv run ruff check src tests bench
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers branches, pull requests and releases; [docs/architecture.md](docs/architecture.md) covers where code goes.
+[CONTRIBUTING.md](https://github.com/mooyee0929/jiaoduan/blob/main/CONTRIBUTING.md) covers branches, pull requests and releases; [docs/architecture.md](https://github.com/mooyee0929/jiaoduan/blob/main/docs/architecture.md) covers where code goes.
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md). Personal, research, educational and other noncommercial use is free.
+[PolyForm Noncommercial 1.0.0](https://github.com/mooyee0929/jiaoduan/blob/main/LICENSE.md). Personal, research, educational and other noncommercial use is free.
 
 **Commercial use** (inside a company, in a paid product or service, or for client work) needs a separate license. Open an issue titled "Commercial license" with the [`commercial-license`](https://github.com/mooyee0929/jiaoduan/issues/new?labels=commercial-license&title=Commercial%20license) label, saying who you are and how you plan to use jiaoduan; you will get a reply with terms. Leave out anything confidential: issues are public.
 
-Security problems go through [private vulnerability reporting](SECURITY.md), not public issues. Changes are listed in the [changelog](CHANGELOG.md).
+Security problems go through [private vulnerability reporting](https://github.com/mooyee0929/jiaoduan/blob/main/SECURITY.md), not public issues. Changes are listed in the [changelog](https://github.com/mooyee0929/jiaoduan/blob/main/CHANGELOG.md).
