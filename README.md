@@ -1,5 +1,10 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+  <img src="docs/assets/logo.svg" alt="jiaoduan logo: a one-horned qilin curled into a circle around a camera shutter, above the wordmark JIAODUAN, AI BROWSER" width="360">
+</picture>
+
 # jiaoduan · 角端
 
 ### A screenshot-free AI browser — 96% fewer tokens, verified outcomes, and human safety gates.
