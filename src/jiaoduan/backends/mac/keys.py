@@ -25,6 +25,9 @@ _CHARACTERS = {
 }
 # Quitting or closing someone's app is never a side effect of a key press.
 _REFUSED = {(1 << 20, 12), (1 << 20, 13)}
+# A menu item's AXMenuItemCmdModifiers: 0 means Command alone, and this bit means no Command.
+_MENU_NO_COMMAND = 1 << 3
+_REFUSED_MENU_KEYS = frozenset({"Q", "W"})
 
 
 @dataclass(frozen=True)
@@ -66,3 +69,11 @@ def parse_keys(keys: str) -> list[MacStroke]:
     if not strokes:
         raise LayerError(INVALID_ARGS, "keys is empty")
     return strokes
+
+
+def refuses_menu_item(command_char: object, modifiers: object) -> bool:
+    """A menu item bound to Command-Q or Command-W (with any other modifier) quits or closes."""
+    if not isinstance(command_char, str) or command_char.upper() not in _REFUSED_MENU_KEYS:
+        return False
+    flags = modifiers if isinstance(modifiers, int) else 0
+    return not flags & _MENU_NO_COMMAND

@@ -62,6 +62,10 @@ T = TypeVar("T")
 
 _LAUNCH_WAIT = 10.0
 _RENDERER_SETTLE = 2.0
+# Fewer nodes than this under an app's windows hints at a renderer that builds its tree only
+# when asked; the harmless Electron switch is then tried once.
+_SPARSE_TREE = 6
+_MENU_DEPTH = 12
 _SETTLE_POLL = 0.12
 _SETTLE_MIN = 0.1
 _SCROLL_ACTIONS = {
@@ -92,6 +96,23 @@ def _post_text(pid: int, text: str) -> None:
         time.sleep(0.01)
 
 
+def _coerce(current: Any, text: str) -> Any:
+    """A slider or stepper holds a number and refuses a string."""
+    if isinstance(current, bool) or not isinstance(current, int | float):
+        return text
+    try:
+        number = float(text)
+    except ValueError as exc:
+        raise LayerError(
+            INVALID_ARGS, f"this element holds a number ({current:g}); {text!r} is not one"
+        ) from exc
+    return int(number) if isinstance(current, int) and number.is_integer() else number
+
+
+def _utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
 def _check(status: int, what: str) -> Delivery:
     if status == AX_SUCCESS:
         return Delivery.DELIVERED
@@ -107,6 +128,16 @@ def _check(status: int, what: str) -> Delivery:
     raise LayerError(NOT_ACTIONABLE, f"{what}: the app refused (AXError {status})")
 
 
+def _window_nodes(nodes: list[RawNode]) -> int:
+    stack = [n for n in nodes if n.native_role != "AXMenuBar"]
+    count = 0
+    while stack:
+        node = stack.pop()
+        count += 1
+        stack.extend(node.children)
+    return count
+
+
 class MacBackend:
     name = "mac"
 
@@ -115,6 +146,9 @@ class MacBackend:
         self._surfaces: dict[SurfaceId, applist.RunningApp] = {}
         self._executors: dict[int, ThreadPoolExecutor] = {}
         self._woken: set[int] = set()
+        # Menu bar menus an agent opened, outermost first. They are opened in the tree only:
+        # nothing appears on screen, and any other action closes them, as a click would.
+        self._open_menus: dict[int, list[Any]] = {}
         self._forms: FormSupport | None = None
         self._sequence = 0
 
@@ -185,15 +219,21 @@ class MacBackend:
             return
         self._woken.add(app.pid)
         attribute = ENHANCED_USER_INTERFACE if kind == "chromium" else MANUAL_ACCESSIBILITY
+        await self._switch_on(app.pid, attribute)
+
+    async def _switch_on(self, pid: int, attribute: str) -> bool:
+        """Turn on a renderer's tree, and give it time to build. True if it was off."""
 
         def switch() -> bool:
-            element = self.api.app(app.pid)
+            element = self.api.app(pid)
             if self.api.attribute(element, attribute) is True:
                 return False
             return self.api.set(element, attribute, True) == AX_SUCCESS
 
-        if await self._run(app.pid, switch):
-            await asyncio.sleep(_RENDERER_SETTLE)
+        if not await self._run(pid, switch):
+            return False
+        await asyncio.sleep(_RENDERER_SETTLE)
+        return True
 
     async def navigate(self, surface: SurfaceId, target: str) -> None:
         raise LayerError(NOT_SUPPORTED, "apps have no URL to navigate to")
@@ -228,9 +268,18 @@ class MacBackend:
 
         def work() -> list[RawNode]:
             element = self.api.app(app.pid)
-            return axtree.read(self.api, app.pid, axtree.window_roots(self.api, element))
+            return axtree.read(
+                self.api, app.pid, axtree.app_roots(self.api, element),
+                open_menus=self._open_menus.get(app.pid, ()),
+            )
 
-        return await self._run(app.pid, work)
+        nodes = await self._run(app.pid, work)
+        if app.pid in self._woken or _window_nodes(nodes) >= _SPARSE_TREE:
+            return nodes
+        self._woken.add(app.pid)
+        if await self._switch_on(app.pid, MANUAL_ACCESSIBILITY):
+            nodes = await self._run(app.pid, work)
+        return nodes
 
     # Acting
 
@@ -246,8 +295,15 @@ class MacBackend:
 
         def work() -> Delivery:
             element = mac.element
-            if api.attribute(element, "AXRole") is None:
+            role = api.attribute(element, "AXRole")
+            if role is None:
                 raise LayerError(STALE_REF, "the element no longer exists", hint="call observe")
+            if role in {"AXMenuBarItem", "AXMenuItem"} and kind is ActionKind.PRESS:
+                opened = self._toggle_menu(mac.pid, element, role)
+                if opened is not None:
+                    return opened
+                self._refuse_closing(element)
+            self._open_menus.pop(mac.pid, None)
             if kind is ActionKind.PRESS:
                 return _check(api.perform(element, self._press_action(element)), "press")
             if kind is ActionKind.DOUBLE:
@@ -264,6 +320,41 @@ class MacBackend:
 
         return await self._run(mac.pid, work)
 
+    def _menu_path(self, element: Any) -> list[Any] | None:
+        """The element's ancestors up to the menu bar, nearest last; None outside the bar."""
+        path: list[Any] = []
+        current = self.api.attribute(element, "AXParent")
+        for _ in range(_MENU_DEPTH):
+            if current is None:
+                return None
+            if self.api.attribute(current, "AXRole") == "AXMenuBar":
+                return path[::-1]
+            path.append(current)
+            current = self.api.attribute(current, "AXParent")
+        return None
+
+    def _toggle_menu(self, pid: int, element: Any, role: str) -> Delivery | None:
+        """Open or close a menu bar menu in the tree. None when the element is a plain item."""
+        path = self._menu_path(element)
+        children = self.api.attribute(element, "AXChildren")
+        if path is None or not axtree.is_menu_opener(role, list(children or ()), True):
+            return None
+        opened = self._open_menus.get(pid, [])
+        if element in opened:
+            self._open_menus[pid] = opened[: opened.index(element)]
+        else:
+            self._open_menus[pid] = [*(m for m in opened if m in path), element]
+        return Delivery.DELIVERED
+
+    def _refuse_closing(self, element: Any) -> None:
+        command = self.api.attribute(element, "AXMenuItemCmdChar")
+        modifiers = self.api.attribute(element, "AXMenuItemCmdModifiers")
+        if keymap.refuses_menu_item(command, modifiers):
+            raise LayerError(
+                INVALID_ARGS, "this menu item would quit or close the app; refused",
+                hint="the layer never quits a person's app; release it instead",
+            )
+
     def _press_action(self, element: Any) -> str:
         available = self.api.actions(element)
         for name in ("AXPress", "AXPick", "AXConfirm", "AXOpen"):
@@ -272,12 +363,32 @@ class MacBackend:
         raise LayerError(NOT_SUPPORTED, "the element has no press action")
 
     def _write_text(self, element: Any, text: str, append: bool) -> Delivery:
-        if not self.api.settable(element, "AXValue"):
-            raise LayerError(NOT_SUPPORTED, "this field's value cannot be written")
-        current = self.api.attribute(element, "AXValue")
-        value = (str(current) if isinstance(current, str) else "") + text if append else text
-        self.api.set(element, "AXFocused", True)
-        return _check(self.api.set(element, "AXValue", value), "set")
+        api = self.api
+        if api.settable(element, "AXValue"):
+            current = api.attribute(element, "AXValue")
+            if append:
+                value: Any = (current if isinstance(current, str) else "") + text
+            else:
+                value = _coerce(current, text)
+            api.set(element, "AXFocused", True)
+            return _check(api.set(element, "AXValue", value), "set")
+        if api.settable(element, "AXSelectedText"):
+            return self._write_selection(element, text, append)
+        raise LayerError(NOT_SUPPORTED, "this field's value cannot be written")
+
+    def _write_selection(self, element: Any, text: str, append: bool) -> Delivery:
+        """Text views whose value is read-only still take text in place of their selection."""
+        api = self.api
+        length = api.attribute(element, "AXNumberOfCharacters")
+        if not isinstance(length, int) or isinstance(length, bool):
+            current = api.attribute(element, "AXValue")
+            if not isinstance(current, str):
+                raise LayerError(NOT_SUPPORTED, "cannot tell where this field's text ends")
+            length = _utf16_length(current)
+        api.set(element, "AXFocused", True)
+        start, span = (length, 0) if append else (0, length)
+        _check(api.select_range(element, start, span), "select")
+        return _check(api.set(element, "AXSelectedText", text), "set")
 
     def _scroll(self, element: Any, direction: str) -> Delivery:
         action = _SCROLL_ACTIONS[direction]
@@ -293,6 +404,7 @@ class MacBackend:
     async def key(self, surface: SurfaceId, keys: str) -> Delivery:
         app = self._app(surface)
         strokes = keymap.parse_keys(keys)
+        self._open_menus.pop(app.pid, None)
 
         def work() -> Delivery:
             element = self.api.app(app.pid)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -141,17 +142,32 @@ def describe(api: AXApi, pid: int, element: Any, attrs: dict[str, Any]) -> RawNo
     )
 
 
+def is_menu_opener(ax_role: str, children: list[Any], in_menubar: bool) -> bool:
+    """A menu bar title, or an item inside the menu bar that leads to a submenu."""
+    if not in_menubar:
+        return False
+    return ax_role == "AXMenuBarItem" or (ax_role == "AXMenuItem" and bool(children))
+
+
 def read(
-    api: AXApi, pid: int, roots: list[Any], max_visit: int = DEFAULT_MAX_VISIT
+    api: AXApi,
+    pid: int,
+    roots: list[Any],
+    max_visit: int = DEFAULT_MAX_VISIT,
+    open_menus: Collection[Any] = (),
 ) -> list[RawNode]:
-    """Depth-first, with sheets listed first so a blocking dialog is what an agent sees first."""
+    """Depth-first, with sheets listed first so a blocking dialog is what an agent sees first.
+
+    The menu bar's menus are closed unless named in ``open_menus``: a closed menu shows only
+    its title, so the few titles cost a line each instead of every item in every menu.
+    """
     visited = 0
     result: list[RawNode] = []
-    stack: list[tuple[Any, list[RawNode], int]] = [
-        (root, result, 0) for root in reversed(roots)
+    stack: list[tuple[Any, list[RawNode], int, bool]] = [
+        (root, result, 0, False) for root in reversed(roots)
     ]
     while stack and visited < max_visit:
-        element, target, depth = stack.pop()
+        element, target, depth, in_menubar = stack.pop()
         visited += 1
         attrs = api.attributes(element, FETCH)
         ax_role = _text(attrs.get("AXRole"))
@@ -162,10 +178,21 @@ def read(
         if depth >= _DEPTH_CAP:
             continue
         children = _children(ax_role, attrs)
+        in_menubar = in_menubar or ax_role == "AXMenuBar"
+        if ax_role == "AXMenuBar":
+            # The Apple menu comes first and holds Restart, Shut Down and Log Out.
+            children = children[1:]
+        if is_menu_opener(ax_role, children, in_menubar):
+            is_open = element in open_menus
+            node.states = node.states | {State.EXPANDED if is_open else State.COLLAPSED}
+            if not is_open:
+                continue
         if ax_role == "AXWindow":
             sheets = [c for c in children if api.attribute(c, "AXRole") == "AXSheet"]
             children = sheets + [c for c in children if c not in sheets]
-        stack.extend((child, node.children, depth + 1) for child in reversed(children))
+        stack.extend(
+            (child, node.children, depth + 1, in_menubar) for child in reversed(children)
+        )
     return result
 
 
@@ -179,4 +206,13 @@ def window_roots(api: AXApi, app: Any) -> list[Any]:
             if window is not None:
                 roots.append(window)
                 break
+    return roots
+
+
+def app_roots(api: AXApi, app: Any) -> list[Any]:
+    """The app's windows, then its menu bar."""
+    roots = window_roots(api, app)
+    menubar = api.attribute(app, "AXMenuBar")
+    if menubar is not None:
+        roots.append(menubar)
     return roots
