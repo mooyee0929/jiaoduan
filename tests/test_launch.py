@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import os
 import signal
+import sys
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from jiaoduan import paths
 from jiaoduan.backends.web import launch
 from jiaoduan.backends.web.launch import spawn_detached
 
@@ -51,3 +54,24 @@ def test_without_setsid_the_child_still_gets_its_own_process_group(
     assert os.getpgid(pid) == pid
     assert os.getpgid(pid) != os.getpgid(0)
     assert os.getsid(pid) == os.getsid(0)
+
+
+def test_the_chrome_profile_lives_in_jiaoduan_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(paths.HOME_ENV, str(tmp_path / "jh"))
+    assert launch.default_profile() == tmp_path / "jh" / "chrome-profile"
+
+
+def test_without_jiaoduan_home_the_profile_stays_where_it_was(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(paths.HOME_ENV, raising=False)
+    monkeypatch.setattr(launch.paths.Path, "home", classmethod(lambda cls: Path("/u")))
+    monkeypatch.setattr(paths.Path, "mkdir", lambda self, **_: None)
+    expected = (
+        "/u/Library/Application Support/jiaoduan/chrome-profile"
+        if sys.platform == "darwin"
+        else "/u/.local/share/jiaoduan/chrome-profile"
+    )
+    assert str(launch.default_profile()) == expected

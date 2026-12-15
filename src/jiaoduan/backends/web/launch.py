@@ -11,11 +11,11 @@ import fcntl
 import os
 import shutil
 import signal
-import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from jiaoduan import paths
 from jiaoduan.backends.web.transport import PipeTransport
 
 _MAC_PATHS = (
@@ -44,9 +44,8 @@ class ChromeNotFound(RuntimeError):
 
 
 def default_profile() -> Path:
-    if sys.platform == "darwin":
-        return Path.home() / "Library/Application Support/jiaoduan/chrome-profile"
-    return Path.home() / ".local/share/jiaoduan/chrome-profile"
+    """Chrome's user-data-dir: inside jiaoduan's home, so `JIAODUAN_HOME` moves it too."""
+    return paths.home() / "chrome-profile"
 
 
 def find_chrome() -> str:
