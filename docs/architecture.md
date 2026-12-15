@@ -26,9 +26,9 @@ Code under `src/jiaoduan/` is grouped into layer packages. A package may import 
 | 1 | `reading/` | Reading without a browser: `direct/` (stdlib HTTP, HTML and CSS reader), `extract/` (Markdown, tables and records from a page) and `pdf/` (text layers in a separate process). |
 | 1 | `secrets/` | Origin-bound passwords and TOTP seeds: the Keychain or file store, resolution of `{{secret:…}}` and `{{totp:…}}`, and masking. |
 | 2 | `forms/` | The generic form model: field schema and the fill-and-read-back loop that every backend's form driver plugs into. |
-| 3 | `backends/web/`, `backends/mac/` | One package per platform, each with its own form driver. The web backend drives Chrome over a CDP pipe; the mac backend drives apps over the Accessibility API. |
+| 3 | `backends/web/`, `backends/mac/` | One package per platform, each with its own form driver. The web backend drives Chrome over a CDP pipe; the mac backend drives apps over the Accessibility API, and `mac/screen.py` holds its one non-headless part: window pictures and real pointer input. |
 | 4 | `adapters/` | Data-only TOML adapters for repeated site tasks. |
-| 5 | `engine/` | The `Engine`: chooses a surface, checks claims and gates, and turns tool calls into backend calls with evidence. |
+| 5 | `engine/` | The `Engine`: chooses a surface, checks claims and gates, and turns tool calls into backend calls with evidence. `pointing` holds `look` and `pointer`, which are off unless the person turns them on. |
 | 6 | `daemon/` | `jiaoduand` (`server`), its JSON-lines socket protocol, the `client` that talks to it, the presence check behind approvals, the activity log, and saved settings. |
 | 7 | `mcp/` | The MCP server that AI clients launch over stdio; it forwards each tool call to the daemon. |
 | 7 | `orchestrator/` | Multi-agent plans that share one browser. |

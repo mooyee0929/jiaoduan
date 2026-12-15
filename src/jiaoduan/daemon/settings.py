@@ -7,6 +7,7 @@ An environment variable, when set, still wins, so scripts and tests stay in cont
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -19,9 +20,13 @@ from jiaoduan.secrets.store import atomic_write
 class Settings:
     # Agents work in a visible Chrome window instead of a headless one.
     show_browser: bool = False
+    # Agents get look (pictures of a surface) and pointer (real pointer input), for what the
+    # accessibility tree cannot reach.
+    pointer: bool = False
 
 
 NAMES = tuple(f.name.replace("_", "-") for f in fields(Settings))
+POINTER_ENV = "JIAODUAN_POINTER"
 
 
 def settings_path() -> Path:
@@ -64,3 +69,14 @@ def update(name: str, value: str, path: Path | None = None) -> Settings:
     settings = Settings(**current)
     save(settings, path)
     return settings
+
+
+def pointer_enabled(path: Path | None = None) -> bool:
+    """JIAODUAN_POINTER wins when set; otherwise the person's saved setting decides."""
+    configured = os.environ.get(POINTER_ENV)
+    if configured is not None:
+        return configured == "1"
+    try:
+        return load(path).pointer
+    except LayerError:
+        return False

@@ -4,6 +4,13 @@ All notable changes to jiaoduan are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Native apps:** the menu bar is part of every app's tree. A closed menu shows only its title; pressing it opens the menu in the tree, without showing anything on screen, and pressing an item runs it. The Apple menu is left out, and menu items bound to Command-Q or Command-W are refused like those key chords.
+- **Native apps:** `set` and `append` write into text views whose value is read-only (the body of a note, a document) through their selection, and give sliders and steppers a number.
+- **Native apps:** an app whose windows show almost no elements gets the Electron accessibility switch once, for Electron apps that are not recognised by their bundle.
+- **Pictures and pointer (off by default):** `jiaoduan settings pointer on` offers agents `look`, a picture of a tab or an app's window, and `pointer`, real clicks, drags, hovers and scrolls at its pixels on macOS apps, for canvases and other UI the accessibility tree cannot reach. Pointer clicks and drags go through the commit gate, including clicks the tree cannot name; `jiaoduan doctor` checks Screen Recording when they are on.
+
 ## [0.1.0] - 2026-12-14
 
 The first public release.

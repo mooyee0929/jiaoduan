@@ -155,7 +155,8 @@ def test_an_unknown_menu_choice_is_reported_and_the_menu_closed(app: Fixture) ->
 
     report, after = run(scenario())
     assert "not_found" in report
-    assert "menuitem" not in after
+    window, _, _ = after.partition("- menubar")
+    assert "menuitem" not in window, "the pop-up menu closed; only the menu bar's titles remain"
     assert app.state()["size"] == "Small"
 
 

@@ -324,4 +324,77 @@ class BrowserBackend(Backend, Protocol):
     async def extract_raw(self, surface: SurfaceId, full: bool = False) -> dict[str, Any]: ...
 
 
+@dataclass(frozen=True)
+class Frame:
+    """Where an image from look sits: its top-left on screen in points, and its scale.
+
+    A pointer coordinate is a pixel of that image; on screen it is origin + pixel / scale.
+    """
+
+    surface: SurfaceId
+    window: int
+    x: float
+    y: float
+    width: float
+    height: float
+    scale: float
+
+    @property
+    def pixels(self) -> tuple[int, int]:
+        return max(1, round(self.width * self.scale)), max(1, round(self.height * self.scale))
+
+    def to_screen(self, x: float, y: float) -> tuple[float, float]:
+        return self.x + x / self.scale, self.y + y / self.scale
+
+    def contains(self, x: float, y: float) -> bool:
+        width, height = self.pixels
+        return 0 <= x < width and 0 <= y < height
+
+
+@dataclass(frozen=True)
+class Picture:
+    """A JPEG of a surface, base64 encoded, and the frame its pixels map to."""
+
+    jpeg: str
+    frame: Frame
+
+
+class GestureKind(StrEnum):
+    CLICK = "click"
+    DOUBLE = "double"
+    RIGHT = "right"
+    HOVER = "hover"
+    DRAG = "drag"
+    SCROLL = "scroll"
+
+
+@dataclass(frozen=True)
+class Gesture:
+    """Real pointer input at image pixels of a frame. ``to`` ends a drag; ``lines`` scrolls."""
+
+    kind: GestureKind
+    x: float
+    y: float
+    to: tuple[float, float] | None = None
+    lines: int = 0
+
+
+@runtime_checkable
+class Looking(Protocol):
+    """A backend that can show an agent what a surface looks like."""
+
+    async def look(self, surface: SurfaceId, width: int) -> Picture: ...
+
+
+@runtime_checkable
+class Pointing(Protocol):
+    """A backend that can send real pointer input to a surface it has looked at."""
+
+    async def handles_at(self, frame: Frame, x: float, y: float) -> list[Handle]:
+        """The element under an image pixel and its nearest ancestors, nearest first."""
+        ...
+
+    async def point(self, frame: Frame, gesture: Gesture) -> Delivery: ...
+
+
 Backends = Mapping[str, Backend]

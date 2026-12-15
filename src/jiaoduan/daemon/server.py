@@ -40,6 +40,7 @@ from jiaoduan.core.trace import Trace
 from jiaoduan.daemon.activity import WATCHED_OPS, ActivityLog
 from jiaoduan.daemon.presence import TOUCH_ID, PresenceCheck, default_presence
 from jiaoduan.daemon.settings import load as load_settings
+from jiaoduan.daemon.settings import pointer_enabled
 from jiaoduan.engine import Engine, jsonable_expect
 
 log = logging.getLogger(__name__)
@@ -159,6 +160,19 @@ class Daemon:
         async def key(agent: str, a: JsonObject) -> str:
             return await engine.key(agent, str(a["keys"]), a.get("surface"), a.get("gate"))
 
+        async def look(agent: str, a: JsonObject) -> str:
+            return await engine.look(agent, a.get("surface"), int(a.get("width", 1024)))
+
+        async def pointer(agent: str, a: JsonObject) -> str:
+            to = a.get("to")
+            if to is not None and (not isinstance(to, list) or len(to) != 2):
+                raise LayerError(INVALID_ARGS, "to is [x, y]")
+            return await engine.pointer(
+                agent, str(a["action"]), float(a["x"]), float(a["y"]),
+                (float(to[0]), float(to[1])) if to is not None else None,
+                int(a.get("lines", 0)), a.get("surface"), a.get("gate"),
+            )
+
         async def read(agent: str, a: JsonObject) -> str:
             return await engine.read(
                 agent, a.get("ref"), a.get("surface"), int(a.get("max_chars", 8000)),
@@ -210,7 +224,7 @@ class Daemon:
             "surfaces": surfaces, "open": open_surface, "nav": nav, "dialog": dialog,
             "downloads": downloads, "observe": observe, "act": act, "key": key,
             "read": read, "fetch": fetch, "wait": wait, "release": release, "status": status,
-            "request_approval": request_approval,
+            "request_approval": request_approval, "look": look, "pointer": pointer,
             **self._form_ops(), **self._adapter_ops(),
         }
 
@@ -421,7 +435,9 @@ def main() -> None:
     socket.unlink(missing_ok=True)
 
     async def run() -> None:
-        engine = Engine(build_backends(), gate=Gate(), trace=Trace.from_env())
+        engine = Engine(
+            build_backends(), gate=Gate(), trace=Trace.from_env(), pointer=pointer_enabled()
+        )
         await Daemon(engine, options.idle).run(socket)
 
     asyncio.run(run())

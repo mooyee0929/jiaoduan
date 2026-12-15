@@ -12,6 +12,7 @@ AX_CANNOT_COMPLETE = -25204
 AX_ATTRIBUTE_UNSUPPORTED = -25205
 AX_ACTION_UNSUPPORTED = -25206
 AX_API_DISABLED = -25211
+AX_VALUE_CFRANGE = 4
 
 MESSAGING_TIMEOUT = 3.0
 MANUAL_ACCESSIBILITY = "AXManualAccessibility"
@@ -36,6 +37,14 @@ class AXApi(Protocol):
 
     def perform(self, element: Any, action: str) -> int: ...
 
+    def select_range(self, element: Any, location: int, length: int) -> int:
+        """Set a text element's AXSelectedTextRange."""
+        ...
+
+    def element_at(self, pid: int, x: float, y: float) -> Any:
+        """One app's element at a screen point in points, whatever covers it."""
+        ...
+
 
 def _bridge() -> SimpleNamespace:
     import objc
@@ -58,6 +67,8 @@ def _bridge() -> SimpleNamespace:
         ("AXUIElementPerformAction", b"i" + element + b"@"),
         ("AXUIElementCopyActionNames", b"i" + element + b"o^@"),
         ("AXUIElementSetMessagingTimeout", b"i" + element + b"f"),
+        ("AXValueCreate", b"^{__AXValue=}In^{CFRange=qq}"),
+        ("AXUIElementCopyElementAtPosition", b"i" + element + b"ffo^" + element),
     ])
     return SimpleNamespace(**ns)
 
@@ -107,3 +118,13 @@ class SystemAX:
 
     def perform(self, element: Any, action: str) -> int:
         return int(self._fn.AXUIElementPerformAction(element, action))
+
+    def select_range(self, element: Any, location: int, length: int) -> int:
+        selection = self._fn.AXValueCreate(AX_VALUE_CFRANGE, (location, length))
+        return int(self._fn.AXUIElementSetAttributeValue(
+            element, "AXSelectedTextRange", selection
+        ))
+
+    def element_at(self, pid: int, x: float, y: float) -> Any:
+        error, element = self._fn.AXUIElementCopyElementAtPosition(self.app(pid), x, y, None)
+        return element if error == AX_SUCCESS else None

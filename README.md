@@ -124,6 +124,9 @@ jiaoduan secret add github_2fa  --origin https://github.com --kind totp
 
 # 4. Show the Chrome window while agents work (from the next daemon start)
 jiaoduan settings show-browser on
+
+# 5. Off by default: let agents look at a surface and use the real pointer (see below)
+jiaoduan settings pointer on
 ```
 
 Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`; values resolve only on the matching origin and are masked in every reply. Policy is set via `JIAODUAN_COMMIT=ask` (default), `deny`, or `allow`, and `JIAODUAN_NET_GATE=1` adds CDP `Fetch` interception on mutating requests.
@@ -148,6 +151,18 @@ Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`
 | **Approval** | `request_approval(gate)` | Ask the person to approve this agent's own paused action with Touch ID or their password (macOS); the person decides, and cancelling rejects the gate |
 | **Wait & Flows** | `wait(expect)` | Block until `value`, `checked`, `text_visible`, `appears`, `gone`, `url`, `request`, `download`, or `stable_ms` holds |
 | | `tools()`, `call(name, args)`, `report(...)` | Run data-only TOML adapters; report worker results in multi-agent plans |
+| **Pictures & Pointer** (off by default) | `look(surface?, width?)` | A JPEG of a tab's viewport or an app's front window, for what the tree cannot show |
+| | `pointer(action, x, y, to?, lines?)` | Real `click`, `double`, `right`, `hover`, `drag` or `scroll` at pixels of the last `look` (macOS apps) |
+
+### When the tree is not enough
+
+Canvases, games, remote desktops and custom-drawn controls expose nothing to the accessibility tree. For those, a person can turn on `look` and `pointer` with `jiaoduan settings pointer on` (or `JIAODUAN_POINTER=1`); until then the tools are not even offered to the model. They trade away what the rest of jiaoduan keeps:
+
+- **Not headless.** `look` on a Mac app needs Screen Recording access. `pointer` brings the app to the front and moves the real pointer, then puts it back (except after `hover`), so the person should not use the mouse meanwhile. On a web page `look` works but `pointer` does not: refs already cover hover and drag there.
+- **Not verified.** Every pointer result has evidence `none`, with the tree's diff when the tree noticed anything. Look again to check.
+- **Still gated.** A click or drag lands on whatever element the tree shows at that point, and a commit waits for a person as a press would. Where the tree shows nothing, jiaoduan cannot tell what the click does, so it waits for a person too (unless `JIAODUAN_COMMIT=allow`).
+- **Coordinates expire.** Pixels refer to the last `look` of that surface. If the window moved or changed size, `pointer` refuses and asks for a new `look`; it also refuses a point where another app's window is on top.
+- **Pictures are not masked.** Secrets are masked in text, not in pixels.
 
 ---
 
