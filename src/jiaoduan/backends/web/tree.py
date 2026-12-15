@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from jiaoduan.model import RawNode, Role, State
+from jiaoduan.core.model import RawNode, Role, State
 
 JsonObject = dict[str, Any]
 

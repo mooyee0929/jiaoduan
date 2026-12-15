@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from dataclasses import dataclass
 
-from jiaoduan.errors import INVALID_ARGS, LayerError
+from jiaoduan.core.errors import INVALID_ARGS, LayerError
 
 _ALT, _CTRL, _META, _SHIFT = 1, 2, 4, 8
 _MODIFIERS = {

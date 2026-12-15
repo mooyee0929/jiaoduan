@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from jiaoduan import paths
 from jiaoduan.backends.web import keys as keymap
 from jiaoduan.backends.web.cdp import CdpDisconnected, CdpError, CdpTimeout, Connection, Session
 from jiaoduan.backends.web.launch import (
@@ -32,7 +31,8 @@ from jiaoduan.backends.web.tree import (
     dom_facts,
     mark_clickable,
 )
-from jiaoduan.errors import (
+from jiaoduan.core import paths
+from jiaoduan.core.errors import (
     BACKEND_UNAVAILABLE,
     DIALOG_OPEN,
     INVALID_ARGS,
@@ -42,8 +42,8 @@ from jiaoduan.errors import (
     STALE_REF,
     LayerError,
 )
-from jiaoduan.gate import Policy
-from jiaoduan.model import (
+from jiaoduan.core.gate import Policy
+from jiaoduan.core.model import (
     Action,
     ActionKind,
     CommitFacts,
@@ -725,7 +725,7 @@ class WebBackend:
             )
 
     def form_support(self) -> FormSupport:
-        from jiaoduan.forms.drivers.web import WebForms
+        from jiaoduan.backends.web.forms import WebForms
 
         if self._forms is None:
             self._forms = WebForms(self)
@@ -983,7 +983,7 @@ class WebBackend:
         await page.ready.wait()
         self._guard_no_dialog(page)
         source = (
-            importlib.resources.files("jiaoduan.extract")
+            importlib.resources.files("jiaoduan.reading.extract")
             .joinpath("inpage.js")
             .read_text("utf-8")
         )

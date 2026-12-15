@@ -58,12 +58,12 @@ platforms = ["web"]
 [arm.C]
 label = "jiaoduan elements (observe and act)"
 server = "jiaoduan"
-command = ["{python}", "-m", "jiaoduan.mcp_server"]
+command = ["{python}", "-m", "jiaoduan.mcp"]
 tools = ["surfaces", "open", "observe", "act", "key", "read", "wait"]
 
 [arm.D]
 label = "jiaoduan forms (form and fill)"
 server = "jiaoduan"
-command = ["{python}", "-m", "jiaoduan.mcp_server"]
+command = ["{python}", "-m", "jiaoduan.mcp"]
 tools = ["surfaces", "open", "observe", "act", "key", "read", "wait", "form", "fill"]
 only_kinds = ["form"]

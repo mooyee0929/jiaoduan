@@ -7,8 +7,8 @@ import sys
 
 import pytest
 
-from jiaoduan.errors import LayerError
-from jiaoduan.presence import (
+from jiaoduan.core.errors import LayerError
+from jiaoduan.daemon.presence import (
     REASON_LIMIT,
     TouchIDPresence,
     TrustOperatorRole,

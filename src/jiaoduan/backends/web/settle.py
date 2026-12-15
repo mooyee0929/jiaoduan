@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-from jiaoduan.model import DialogInfo, DownloadRecord, Mark, RequestRecord, Settle, Surface
+from jiaoduan.core.model import DialogInfo, DownloadRecord, Mark, RequestRecord, Settle, Surface
 
 JsonObject = dict[str, Any]
 

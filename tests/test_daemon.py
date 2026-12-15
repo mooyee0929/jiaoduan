@@ -12,14 +12,14 @@ from pathlib import Path
 import pytest
 
 from jiaoduan.adapters.registry import AdapterRegistry
-from jiaoduan.cli import confirm_at_terminal
-from jiaoduan.client import Client
-from jiaoduan.daemon import Daemon
+from jiaoduan.cli.commands import confirm_at_terminal
+from jiaoduan.core.errors import LayerError
+from jiaoduan.core.gate import Gate
+from jiaoduan.core.model import Surface, SurfaceId
+from jiaoduan.daemon.client import Client
+from jiaoduan.daemon.presence import PresenceCheck
+from jiaoduan.daemon.server import Daemon
 from jiaoduan.engine import Engine
-from jiaoduan.errors import LayerError
-from jiaoduan.gate import Gate
-from jiaoduan.model import Surface, SurfaceId
-from jiaoduan.presence import PresenceCheck
 from tests.fakes import FakeBackend, button, form, textbox
 
 

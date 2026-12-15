@@ -9,11 +9,12 @@ from typing import Any
 
 import pytest
 
-from jiaoduan import cli, settings
-from jiaoduan.activity import ActivityLog, describe
-from jiaoduan.daemon import show_browser
-from jiaoduan.errors import BACKEND_UNAVAILABLE, INVALID_ARGS, LayerError
-from jiaoduan.watch import Paint, Watcher, format_entry
+from jiaoduan import cli
+from jiaoduan.cli.watch import Paint, Watcher, format_entry
+from jiaoduan.core.errors import BACKEND_UNAVAILABLE, INVALID_ARGS, LayerError
+from jiaoduan.daemon import settings
+from jiaoduan.daemon.activity import ActivityLog, describe
+from jiaoduan.daemon.server import show_browser
 
 
 def test_typed_text_is_never_described_only_its_length() -> None:

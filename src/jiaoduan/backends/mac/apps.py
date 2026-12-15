@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from jiaoduan.errors import AMBIGUOUS, NOT_FOUND, LayerError
+from jiaoduan.core.errors import AMBIGUOUS, NOT_FOUND, LayerError
 
 CHROMIUM_BUNDLES = frozenset({
     "com.google.Chrome", "org.chromium.Chromium", "com.microsoft.edgemac", "com.brave.Browser",

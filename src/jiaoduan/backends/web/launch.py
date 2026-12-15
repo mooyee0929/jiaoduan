@@ -15,8 +15,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from jiaoduan import paths
 from jiaoduan.backends.web.transport import PipeTransport
+from jiaoduan.core import paths
 
 _MAC_PATHS = (
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",

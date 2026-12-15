@@ -12,9 +12,9 @@ from pathlib import Path
 import pytest
 
 from jiaoduan.backends.web.backend import WebBackend, WebOptions
+from jiaoduan.core.errors import DIALOG_OPEN, LayerError
+from jiaoduan.core.gate import Gate, Policy
 from jiaoduan.engine import Engine
-from jiaoduan.errors import DIALOG_OPEN, LayerError
-from jiaoduan.gate import Gate, Policy
 from tests.web_harness import run
 
 pytestmark = pytest.mark.chrome

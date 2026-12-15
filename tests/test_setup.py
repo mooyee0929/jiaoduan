@@ -10,8 +10,7 @@ from pathlib import Path
 import pytest
 
 from jiaoduan import cli
-from jiaoduan.errors import INVALID_ARGS, LayerError
-from jiaoduan.setup import (
+from jiaoduan.cli.setup import (
     _check_clients,
     format_doctor,
     format_init,
@@ -19,6 +18,7 @@ from jiaoduan.setup import (
     run_doctor,
     upsert_toml_table,
 )
+from jiaoduan.core.errors import INVALID_ARGS, LayerError
 
 
 def test_init_preserves_existing_mcp_servers_and_keys(tmp_path: Path) -> None:
@@ -85,7 +85,7 @@ def test_doctor_survives_a_chrome_that_is_slow_to_report_its_version(
 ) -> None:
     import subprocess
 
-    from jiaoduan import setup
+    from jiaoduan.cli import setup
 
     def slow(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         raise subprocess.TimeoutExpired(argv, 3.0)
@@ -135,7 +135,7 @@ def test_secret_list_json_needs_no_daemon_and_never_shows_values(
 def test_doctor_warns_when_any_operator_connection_may_approve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from jiaoduan.setup import _check_approval
+    from jiaoduan.cli.setup import _check_approval
 
     monkeypatch.setenv("JIAODUAN_APPROVE", "none")
     check = _check_approval()

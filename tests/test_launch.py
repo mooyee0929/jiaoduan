@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from jiaoduan import paths
 from jiaoduan.backends.web import launch
 from jiaoduan.backends.web.launch import spawn_detached
+from jiaoduan.core import paths
 
 _SLEEP = ["/bin/sh", "-c", "sleep 30"]
 

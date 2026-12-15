@@ -5,8 +5,9 @@ from typing import cast
 
 import pytest
 
-from jiaoduan.errors import NOT_ACTIONABLE, STALE_REF, LayerError
-from jiaoduan.forms.drivers.web import ListboxPopupDriver, marked_member
+from jiaoduan.backends.web.forms import ListboxPopupDriver, marked_member
+from jiaoduan.core.errors import NOT_ACTIONABLE, STALE_REF, LayerError
+from jiaoduan.core.model import Action, Locator, Node, Role
 from jiaoduan.forms.fill import confirmed, toggle_word
 from jiaoduan.forms.schema import (
     DriverContext,
@@ -16,7 +17,6 @@ from jiaoduan.forms.schema import (
     same_text,
     same_value,
 )
-from jiaoduan.model import Action, Locator, Node, Role
 
 
 @pytest.mark.parametrize("classes, chosen", [

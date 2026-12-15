@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from jiaoduan.cli import _parser, tabs_lost
+from jiaoduan.cli.commands import _parser, tabs_lost
 
 
 def test_tabs_lost_keeps_real_web_tabs_only() -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from jiaoduan.model import (
+from jiaoduan.core.model import (
     Action,
     CommitFacts,
     Delivery,

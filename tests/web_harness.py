@@ -13,8 +13,8 @@ from typing import Any, TypeVar
 
 from jiaoduan.adapters.registry import AdapterRegistry
 from jiaoduan.backends.web.backend import WebBackend, WebOptions
+from jiaoduan.core.gate import Gate, Policy
 from jiaoduan.engine import Engine
-from jiaoduan.gate import Gate, Policy
 
 PAGES = Path(__file__).parent / "pages"
 T = TypeVar("T")
