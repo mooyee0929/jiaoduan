@@ -5,13 +5,16 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping, Sequence
 from typing import Any
+from urllib.parse import urlsplit
 
 from jiaoduan.adapters.registry import AdapterRegistry
 from jiaoduan.core import prune
 from jiaoduan.core.claims import Claims, SessionLocks
 from jiaoduan.core.gate import Gate
-from jiaoduan.core.model import Backend, Node, SurfaceId
+from jiaoduan.core.model import Backend, Node, Surface, SurfaceId
+from jiaoduan.core.provenance import Provenance
 from jiaoduan.core.refs import SyncReport
+from jiaoduan.core.rules import where_of
 from jiaoduan.core.trace import Trace
 from jiaoduan.engine import acting, fields, observing, oversight, pointing, surfaces
 from jiaoduan.engine.acting import DEFAULT_SETTLE
@@ -34,8 +37,10 @@ class Engine:
         secret_store: SecretStore | None = None,
         masker: Masker | None = None,
         pointer: bool = False,
+        provenance: Provenance | None = None,
     ) -> None:
         self.gate = gate or Gate()
+        self.provenance = provenance or Provenance()
         self._trace = trace or Trace(None)
         self.claims = claims or Claims()
         self.surfaces = Surfaces(backends, self.claims)
@@ -57,6 +62,11 @@ class Engine:
 
     def mask(self, text: str) -> str:
         return self.masker.mask(text)
+
+    def received(self, agent: str, info: Surface, text: str) -> str:
+        """Remember that the agent was shown this text from that surface; returns the text."""
+        self.provenance.saw(agent, source_of(info), text)
+        return text
 
     async def stop(self) -> None:
         await self.surfaces.stop()
@@ -162,11 +172,12 @@ class Engine:
         expect: Sequence[Mapping[str, object]] | Mapping[str, object] | None = None,
         gate: str | None = None,
         settle_budget: float = DEFAULT_SETTLE,
-        force_commit: bool = False,
+        commit_tool: str | None = None,
     ) -> str:
+        """``commit_tool`` names the adapter tool whose step marks this press as a commit."""
         return await acting.act(
             self, self._trace, agent, ref, action, value, expect, gate, settle_budget,
-            force_commit,
+            commit_tool,
         )
 
     async def key(
@@ -293,3 +304,12 @@ class Engine:
         return await oversight.operator_snapshot(
             self.surfaces, self.claims, self.gate, self._secret_store
         )
+
+
+def source_of(info: Surface) -> str:
+    """Where text the agent read came from. A web page with no http(s) origin (file:, data:,
+    about:) still counts, under its scheme, so it can never be trusted or the destination."""
+    where = where_of(info.kind, info.location)
+    if where or info.kind != "web":
+        return where
+    return f"{urlsplit(info.location).scheme.lower() or 'unknown'}:"

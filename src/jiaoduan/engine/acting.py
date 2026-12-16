@@ -22,9 +22,11 @@ from jiaoduan.core.model import (
     Role,
     Settle,
     State,
+    Surface,
     SurfaceId,
 )
 from jiaoduan.core.refs import RefEntry, SyncReport
+from jiaoduan.core.rules import where_of
 from jiaoduan.core.trace import Trace, TraceRecord
 from jiaoduan.engine import fields
 from jiaoduan.engine.outcome import check_expects, evidence_for, failed_requests, replaced_view
@@ -48,7 +50,7 @@ async def act(
     expect: Sequence[Mapping[str, object]] | Mapping[str, object] | None,
     gate: str | None,
     settle_budget: float,
-    force_commit: bool,
+    commit_tool: str | None,
 ) -> str:
     state = engine.state(agent)
     entry = state.refs.lookup(ref)
@@ -60,7 +62,7 @@ async def act(
     try:
         async with engine.surfaces.lock(surface):
             text, delivery, evidence, url = await _act_locked(
-                engine, agent, entry.ref, kind, value, expect, gate, settle_budget, force_commit
+                engine, agent, entry.ref, kind, value, expect, gate, settle_budget, commit_tool
             )
     except LayerError as exc:
         trace.write(TraceRecord(
@@ -88,7 +90,7 @@ async def _act_locked(
     expect: Sequence[Mapping[str, object]] | Mapping[str, object] | None,
     gate_token: str | None,
     settle_budget: float,
-    force_commit: bool = False,
+    commit_tool: str | None = None,
 ) -> tuple[str, Delivery, Evidence, str]:
     state = engine.state(agent)
     before, first = await engine.read_surface(agent, state.refs.lookup(ref).surface)
@@ -125,26 +127,32 @@ async def _act_locked(
         if isinstance(backend, BrowserBackend):
             dlg = await backend.respond_dialog(surface, accept, prompt_text)
             verdict = "accepted" if accept else "dismissed"
+            info = await backend.describe(surface)
             return (
-                f"dialog {dlg.kind} {verdict}: {render.quote(dlg.message, 120)}",
+                engine.received(
+                    agent, info, f"dialog {dlg.kind} {verdict}: {render.quote(dlg.message, 120)}"
+                ),
                 Delivery.DELIVERED,
                 Evidence.TREE,
-                (await backend.describe(surface)).location,
+                info.location,
             )
         raise LayerError(NOT_SUPPORTED, f"{surface} has no JS dialogs")
 
-    await _check_commit(engine, agent, surface, entry, target, kind, gate_token, force_commit)
     info_before = await backend.describe(surface)
+    committing = await _check_commit(
+        engine, agent, surface, info_before, entry, target, kind, gate_token, commit_tool
+    )
+    typed = value if kind in {ActionKind.SET, ActionKind.APPEND} else None
     resolved_value = value
-    if (
-        kind in {ActionKind.SET, ActionKind.APPEND}
-        and resolved_value is not None
-        and has_placeholder(resolved_value)
-    ):
-        resolved_value = engine.secrets.resolve(resolved_value, info_before.location)
+    if typed is not None and has_placeholder(typed):
+        resolved_value = engine.secrets.resolve(typed, info_before.location)
     action_obj = _build_action(engine, agent, kind, resolved_value)
+    if typed is not None:
+        engine.provenance.typed(agent, surface, typed)
     mark = backend.begin(surface)
     delivery = await backend.perform(surface, entry.handle, action_obj)
+    if committing and delivery is Delivery.DELIVERED:
+        engine.provenance.committed(agent, surface)
     settle = await backend.settle(surface, mark, settle_budget)
     engine.surfaces.claim_opened(agent, settle)
     if settle.dialog is not None:
@@ -158,7 +166,7 @@ async def _act_locked(
         text = render.action_text(
             kind.value, target, delivery, evidence, effect, expects, warnings, None
         )
-        return engine.mask(text), delivery, evidence, info.location
+        return engine.received(agent, info, engine.mask(text)), delivery, evidence, info.location
     after, sync = await engine.read_surface(agent, surface)
     info = await backend.describe(surface)
     effect = diff(before, after, sync, settle)
@@ -170,7 +178,7 @@ async def _act_locked(
     text = render.action_text(
         kind.value, target, delivery, evidence, effect, expects, warnings, view
     )
-    return engine.mask(text), delivery, evidence, info.location
+    return engine.received(agent, info, engine.mask(text)), delivery, evidence, info.location
 
 
 async def _noop(
@@ -197,24 +205,51 @@ async def _check_commit(
     engine: Engine,
     agent: str,
     surface: SurfaceId,
+    info: Surface,
     entry: RefEntry,
     target: Node,
     kind: ActionKind,
     token: str | None,
-    forced: bool = False,
-) -> None:
+    tool: str | None,
+) -> bool:
+    """Whether this press commits; returns only once the gate lets it go ahead."""
     if kind not in {ActionKind.PRESS, ActionKind.DOUBLE}:
-        return
+        return False
     backend = engine.backend_for(surface)
-    reason = "the adapter marks it as a commit" if forced else commit_reason(
+    reason = "the adapter marks it as a commit" if tool is not None else commit_reason(
         target, await backend.commit_facts(surface, entry.handle)
     )
     if reason is not None:
-        engine.gate.require(
-            agent=agent, surface=surface, ref=entry.ref, action=kind.value,
-            what=f"{render.describe_node(target)} ({reason})", token=token,
+        require_commit(
+            engine, agent, surface, info, ref=entry.ref,
+            action=kind.value if tool is None else f"adapter:{tool}",
+            what=f"{render.describe_node(target)} ({reason})", token=token, label=target.name,
         )
     await backend.arm_commit(surface, ARM_MS)
+    return reason is not None
+
+
+def require_commit(
+    engine: Engine,
+    agent: str,
+    surface: SurfaceId,
+    info: Surface,
+    *,
+    ref: Ref | None,
+    action: str,
+    what: str,
+    token: str | None,
+    label: str,
+    blind: bool = False,
+) -> None:
+    """The gate, told where the commit goes and what the agent read and typed before it."""
+    where = where_of(info.kind, info.location)
+    trusted = engine.gate.trusted()
+    engine.gate.require(
+        agent=agent, surface=surface, ref=ref, action=action, what=what, token=token,
+        where=where, label=label, taint=engine.provenance.taint(agent, surface, where, trusted),
+        blind=blind,
+    )
 
 
 def _action_kind(action: str) -> ActionKind:
@@ -278,25 +313,29 @@ async def key(
         before, _ = await engine.read_surface(agent, chosen)
         context = await backend.key_context(chosen, keys)
         if context.implicit_submit:
-            engine.gate.require(
-                agent=agent, surface=chosen, ref=None, action=f"key:{keys}",
-                what=f"{keys} would submit the form ({context.detail})", token=gate,
+            focused = next((n.name for n in before if State.FOCUSED in n.states), "")
+            require_commit(
+                engine, agent, chosen, await backend.describe(chosen), ref=None,
+                action=f"key:{keys}", what=f"{keys} would submit the form ({context.detail})",
+                token=gate, label=focused,
             )
         if context.implicit_submit or engine.gate.policy is Policy.ALLOW:
             await backend.arm_commit(chosen, ARM_MS)
         mark = backend.begin(chosen)
         delivery = await backend.key(chosen, keys)
+        if context.implicit_submit and delivery is Delivery.DELIVERED:
+            engine.provenance.committed(agent, chosen)
         settle = await backend.settle(chosen, mark, settle_budget)
         engine.surfaces.claim_opened(agent, settle)
         if settle.dialog is not None:
             effect = diff(before, before, SyncReport(), settle)
             info = await backend.describe(chosen)
-            return engine.mask(
+            return engine.received(agent, info, engine.mask(
                 render.action_text(
                     f"key {keys}", None, delivery, Evidence.NONE, effect, (),
                     failed_requests(settle), None,
                 )
-            )
+            ))
         after, sync = await engine.read_surface(agent, chosen)
         info = await backend.describe(chosen)
     effect = diff(before, after, sync, settle)
@@ -305,9 +344,9 @@ async def key(
         agent=agent, surface=chosen, op="key", ok=True, action=keys,
         ms=int((time.monotonic() - started) * 1000), delivery=delivery.value, url=info.location,
     ))
-    return engine.mask(
+    return engine.received(agent, info, engine.mask(
         render.action_text(
             f"key {keys}", None, delivery, Evidence.NONE, effect, (),
             failed_requests(settle), view,
         )
-    )
+    ))

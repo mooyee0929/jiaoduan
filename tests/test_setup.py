@@ -140,6 +140,7 @@ def test_doctor_warns_when_any_operator_connection_may_approve(
     monkeypatch.setenv("JIAODUAN_APPROVE", "none")
     check = _check_approval()
     assert check.status == "warn" and "approve" in check.detail
+    assert "apply rules" in check.detail and "without a person" in check.detail
     monkeypatch.setenv("JIAODUAN_APPROVE", "faceid")
     assert _check_approval().status == "fail"
 

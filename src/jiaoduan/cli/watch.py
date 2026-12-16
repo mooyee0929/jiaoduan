@@ -2,7 +2,8 @@
 
 Each step reads new activity and pending gates from the daemon. A gate that appears is shown
 with what it would do; at a terminal the person can approve it there (the daemon still asks for
-Touch ID or the password) or reject it. Waits quietly while no daemon runs.
+Touch ID or the password) or reject it. A commit a rule approved is shown as such, never as
+something a person approved. Waits quietly while no daemon runs.
 """
 
 from __future__ import annotations
@@ -48,6 +49,9 @@ def format_entry(entry: dict[str, Any], paint: Paint) -> str:
     surface = str(entry.get("surface") or "-")
     head = f"{paint(_DIM, clock)}  {paint(_JADE, str(entry['agent']))}  {paint(_DIM, surface)}"
     summary = str(entry["summary"])
+    if entry.get("rule"):
+        outcome = paint(_DIM, _clip(str(entry["outcome"])))
+        return f"{head}  {paint(_JADE + _BOLD, summary)}  {outcome}"
     if entry.get("gate"):
         return f"{head}  {summary}  {paint(_GOLD + _BOLD, 'waits for you (' + entry['gate'] + ')')}"
     if not entry["ok"]:
@@ -61,7 +65,17 @@ def format_gate(gate: dict[str, Any], paint: Paint) -> str:
     return (
         f"\n{title}  {paint(_JADE, str(gate['agent']))} on {gate['surface']}\n"
         f"  {gate['what']}\n"
+        + "".join(f"  {paint(_GOLD, note)}\n" for note in gate.get("notes") or ())
     )
+
+
+def _rules_note(snapshot: dict[str, Any]) -> str:
+    rules = snapshot.get("rules") or {}
+    if not rules.get("active"):
+        return ""
+    until = time.strftime("%H:%M", time.localtime(float(rules["expires_at"])))
+    count = len(rules.get("rules") or [])
+    return f"  rules: {count} active until {until} (`jiaoduan rules status`)"
 
 
 class Watcher:
@@ -94,7 +108,7 @@ class Watcher:
         if self.online is not True:
             agents = ", ".join(snapshot.get("agents") or []) or "none yet"
             self.write(self.paint(_JADE, f"connected to jiaoduand {snapshot.get('version')}") +
-                       self.paint(_DIM, f"  agents: {agents}"))
+                       self.paint(_DIM, f"  agents: {agents}{_rules_note(snapshot)}"))
             self.online = True
         entries = activity["entries"]
         if self.seq is None:

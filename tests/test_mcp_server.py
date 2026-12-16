@@ -60,3 +60,11 @@ def test_the_instructions_mention_pictures_only_when_they_exist() -> None:
 
     assert "look" not in instructions(False).split("without screenshots", 1)[1]
     assert "pointer(action, x, y)" in instructions(True)
+
+
+def test_the_instructions_say_a_rule_may_approve_a_commit_or_it_may_still_wait() -> None:
+    from jiaoduan.daemon.client import Client as DaemonClient
+
+    text = build_server(DaemonClient("test", spawn=False), pointer=False).instructions or ""
+    assert "rule the person applied with Touch ID" in text
+    assert "or still return COMMIT_GATED" in text

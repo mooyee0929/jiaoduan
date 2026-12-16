@@ -18,6 +18,7 @@ from jiaoduan.core.errors import (
 )
 from jiaoduan.core.expect import Scene, check
 from jiaoduan.core.model import Action, ActionKind, BrowserBackend, Settle
+from jiaoduan.core.rules import where_of
 from jiaoduan.reading.direct.read import read as direct_read_url
 from jiaoduan.reading.extract.render import format_extraction
 from jiaoduan.reading.pdf.run import convert_pdf
@@ -69,7 +70,8 @@ async def observe(
         lines, total = prune.search_text(nodes, query, role)
         limit = prune.SEARCH_LIMIT
         shown = f"{limit} of {total} matches" if total > limit else f"{total} matches"
-        return engine.mask("\n".join([f"{header} | {shown}", *lines]))
+        found = engine.mask("\n".join([f"{header} | {shown}", *lines]))
+        return engine.received(agent, info, found)
     scoped = prune.subtree(nodes, engine.state(agent).refs.lookup(root).ref) if root else nodes
     try:
         wanted = prune.Mode(mode)
@@ -80,7 +82,9 @@ async def observe(
     summary = f"{header} | {len(scoped)} elements, {refs} refs, {used.value}"
     if cut:
         summary += f" | INCOMPLETE: first {max_nodes}, narrow with root= or query="
-    return engine.mask(f"{summary}\n{render.nodes_text(shown_nodes)}")
+    return engine.received(
+        agent, info, engine.mask(f"{summary}\n{render.nodes_text(shown_nodes)}")
+    )
 
 
 async def read(
@@ -99,12 +103,15 @@ async def read(
             raise LayerError(NOT_SUPPORTED, f"{chosen} only supports mode='text'")
         async with engine.surfaces.lock(chosen):
             raw = await backend.extract_raw(chosen)
-        return engine.mask(format_extraction(raw, mode, max_chars=max_chars, via="chrome"))
+            info = await backend.describe(chosen)
+        extracted = format_extraction(raw, mode, max_chars=max_chars, via="chrome")
+        return engine.received(agent, info, engine.mask(extracted))
     async with engine.surfaces.lock(chosen):
         nodes, _ = await engine.read_surface(agent, chosen)
+        info = await engine.backend_for(chosen).describe(chosen)
     if ref is not None:
         nodes = prune.subtree(nodes, engine.state(agent).refs.lookup(ref).ref)
-    return engine.mask(prune.text_of(nodes, max_chars))
+    return engine.received(agent, info, engine.mask(prune.text_of(nodes, max_chars)))
 
 
 async def fetch(
@@ -120,13 +127,13 @@ async def fetch(
                 tmp.flush()
                 raw_pdf = await convert_pdf(Path(tmp.name))
             raw_pdf["url"] = direct.url
-            return engine.mask(
+            return _fetched(engine, agent, direct.url, engine.mask(
                 format_extraction(raw_pdf, mode, max_chars=max_chars, via="pdf")
-            )
+            ))
         if direct.raw is not None:
-            return engine.mask(
+            return _fetched(engine, agent, direct.url, engine.mask(
                 format_extraction(direct.raw, mode, max_chars=max_chars, via="http")
-            )
+            ))
         if direct.error and not direct.needs_browser:
             raise LayerError(NOT_ACTIONABLE, f"could not fetch {url}: {direct.error}")
     backend = await engine.surfaces.ensure_started("web")
@@ -137,7 +144,15 @@ async def fetch(
     engine.state(agent).current = surface.id
     async with engine.surfaces.lock(surface.id):
         raw = await backend.extract_raw(surface.id)
-    return engine.mask(format_extraction(raw, mode, max_chars=max_chars, via="chrome"))
+        info = await backend.describe(surface.id)
+    return _fetched(engine, agent, info.location, engine.mask(
+        format_extraction(raw, mode, max_chars=max_chars, via="chrome")
+    ))
+
+
+def _fetched(engine: Engine, agent: str, url: str, text: str) -> str:
+    engine.provenance.saw(agent, where_of("web", url), text)
+    return text
 
 
 async def wait_result(
@@ -171,7 +186,7 @@ async def wait_result(
         if result.ok or elapsed >= limit:
             outcome = "met" if result.ok else "NOT met"
             ms = int(elapsed * 1000)
-            return result.ok, engine.mask(
+            return result.ok, engine.received(agent, info, engine.mask(
                 f"wait {result.kind}: {outcome} after {ms}ms ({result.detail})"
-            )
+            ))
         await asyncio.sleep(WAIT_POLL)

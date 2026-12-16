@@ -48,7 +48,7 @@ async def form_fields(
 async def form(engine: Engine, agent: str, surface: str | None, root: str | None) -> str:
     chosen, fields = await engine.form_fields(agent, surface, root)
     info = await engine.backend_for(chosen).describe(chosen)
-    return render_schema(chosen, info.title, fields)
+    return engine.received(agent, info, render_schema(chosen, info.title, fields))
 
 
 async def fill_lines(
@@ -67,7 +67,10 @@ async def fill_lines(
             k: (engine.secrets.resolve(v, info.location) if has_placeholder(v) else v)
             for k, v in values.items()
         }
-        result = await fill_form(engine.driver_context(agent, chosen), resolved_values, root)
+        context = engine.driver_context(agent, chosen)
+        for raw in values.values():
+            engine.provenance.typed(agent, chosen, raw)
+        result = await fill_form(context, resolved_values, root)
     elapsed = int((time.monotonic() - started) * 1000)
     for line in result[0]:
         outcome = line.outcome
@@ -145,4 +148,4 @@ async def select(
     text = render.action_text(
         "select", target, delivery, evidence, effect, expects, warnings
     )
-    return text, delivery, evidence, info.location
+    return engine.received(agent, info, text), delivery, evidence, info.location

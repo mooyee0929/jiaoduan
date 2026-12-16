@@ -10,12 +10,16 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any, TextIO
 
-from jiaoduan.core.errors import SURFACES_OPEN, LayerError
+from jiaoduan.core.errors import BACKEND_UNAVAILABLE, SURFACES_OPEN, LayerError
+from jiaoduan.core.rules import RuleBook, parse_rules
 from jiaoduan.daemon.client import Client
+from jiaoduan.daemon.rule_views import sheet_reason, status_payload, status_text
 
 CLI_AGENT = "cli"
 
@@ -109,6 +113,18 @@ def _parser() -> argparse.ArgumentParser:
     for name in ("approve", "reject"):
         one = gate_commands.add_parser(name)
         one.add_argument("id")
+
+    rules = commands.add_parser(
+        "rules", help="let commits that match rules you approve go ahead without asking"
+    )
+    rules_commands = rules.add_subparsers(dest="rules_command", required=True)
+    applied = rules_commands.add_parser(
+        "apply", help="load a rules file into the daemon after Touch ID; replaces earlier rules"
+    )
+    applied.add_argument("file", help="a rules TOML file; later edits to it change nothing")
+    rule_status = rules_commands.add_parser("status", help="show the rules in force and their use")
+    rule_status.add_argument("--json", action="store_true", help="output machine-readable JSON")
+    rules_commands.add_parser("clear", help="drop every rule at once; no Touch ID needed")
 
     daemon = commands.add_parser("daemon", help="daemon control")
     daemon_commands = daemon.add_subparsers(dest="daemon_command", required=True)
@@ -300,6 +316,39 @@ async def _dispatch(options: argparse.Namespace) -> str:
     raise LayerError("INVALID_ARGS", f"unknown command {command}")
 
 
+def _read_rules(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise LayerError("INVALID_ARGS", f"cannot read rules file {path}: {exc}") from exc
+
+
+async def _rules(options: argparse.Namespace) -> str:
+    """Rules live in the daemon: apply may start one, status and clear only talk to one."""
+    command = options.rules_command
+    if command == "apply":
+        text = _read_rules(options.file)
+        ruleset = parse_rules(text, now=time.time())
+        async with Client(options.agent, role="operator") as client:
+            snapshot = json.loads(await client.call("operator_snapshot"))
+            if snapshot.get("approval_check") == "touchid":
+                print(f"apply {len(ruleset.rules)} rule(s) from {options.file}: confirm with "
+                      "Touch ID or your password", file=sys.stderr)
+            else:
+                confirm_at_terminal(f"{sheet_reason(ruleset)}?")
+            return await client.call("rules_apply", text=text)
+    try:
+        async with Client(options.agent, role="operator", spawn=False) as client:
+            if command == "status":
+                return await client.call("rules_status", json=options.json)
+            return await client.call("rules_clear")
+    except LayerError as exc:
+        if exc.code != BACKEND_UNAVAILABLE:
+            raise
+    idle = status_payload(RuleBook(), None, time.time())
+    return json.dumps(idle) if command == "status" and options.json else status_text(idle)
+
+
 def tabs_lost(listing: str) -> list[str]:
     """The web tabs in a `surfaces` listing that a daemon shutdown would throw away."""
     return [
@@ -409,6 +458,8 @@ def _settings(name: str | None, value: str | None, *, as_json: bool) -> str:
 def _run_special(options: argparse.Namespace) -> str | None:
     if options.command == "login":
         return asyncio.run(_login(options.url, options.force))
+    if options.command == "rules":
+        return asyncio.run(_rules(options))
     if options.command == "adapter":
         from jiaoduan.adapters.tools import check_paths, draft_from_trace
 

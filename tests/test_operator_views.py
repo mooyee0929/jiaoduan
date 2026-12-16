@@ -1,19 +1,24 @@
-"""What a person sees and sets: activity lines, `jiaoduan watch`, and settings."""
+"""What a person sees and sets: activity lines, `jiaoduan watch`, rules, and settings."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from jiaoduan import cli
+from jiaoduan.cli.commands import _parser
 from jiaoduan.cli.watch import Paint, Watcher, format_entry
 from jiaoduan.core.errors import BACKEND_UNAVAILABLE, INVALID_ARGS, LayerError
+from jiaoduan.core.rules import RuleBook, parse_rules
 from jiaoduan.daemon import settings
 from jiaoduan.daemon.activity import ActivityLog, describe
+from jiaoduan.daemon.presence import REASON_LIMIT
+from jiaoduan.daemon.rule_views import duration, sheet_reason, status_payload, status_text
 from jiaoduan.daemon.server import show_browser
 
 
@@ -169,3 +174,161 @@ def test_settings_and_init_speak_json_for_the_menu_app(
     cli.main(["init", "--client", "cursor", "--dry-run", "--json"])
     rows = json.loads(capsys.readouterr().out)
     assert [(r["client"], r["status"]) for r in rows] == [("cursor", "would-configure")]
+
+
+RULES = """
+expires = "8h"
+trusted = ["https://jobs.example", "app:Notes"]
+
+[[rule]]
+id = "greenhouse-submit"
+agent = "job-*"
+where = "https://boards.example"
+action = "press"
+label = "(?i)submit"
+max = 10
+per = "1d"
+
+[[rule]]
+id = "notes-send"
+where = "app:Notes"
+action = "key"
+max = 3
+per = "90m"
+require_clean = false
+"""
+
+
+def test_rules_subcommands_parse() -> None:
+    parser = _parser()
+    applied = parser.parse_args(["rules", "apply", "rules.toml"])
+    assert (applied.command, applied.rules_command) == ("rules", "apply")
+    assert applied.file == "rules.toml"
+    status = parser.parse_args(["rules", "status", "--json"])
+    assert (status.rules_command, status.json) == ("status", True)
+    assert parser.parse_args(["rules", "clear"]).rules_command == "clear"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["rules", "apply"])
+
+
+def test_watch_shows_an_auto_approval_apart_from_one_a_person_gave() -> None:
+    auto = _entry(
+        3, op="auto", summary="auto-approved g12 by rule greenhouse-submit",
+        outcome="press button Submit application", rule="greenhouse-submit",
+    )
+    line = format_entry(auto, Paint(False))
+    assert "auto-approved g12 by rule greenhouse-submit" in line
+    assert "press button Submit application" in line and "waits for you" not in line
+    person = _entry(4, op="request_approval", summary="asked you to approve g13",
+                    outcome="approved g13; now repeat the same call with gate=g13")
+    assert format_entry(auto, Paint(True)) != format_entry(auto, Paint(False))
+    assert "auto-approved" not in format_entry(person, Paint(False))
+
+
+class RulesDaemon(FakeDaemon):
+    async def call(self, op: str, **arguments: Any) -> str:
+        if op == "operator_snapshot":
+            return json.dumps({"version": "0.2.0", "agents": [], "gates": [],
+                               "rules": {"active": True, "expires_at": 0.0, "rules": [{}, {}]}})
+        return await super().call(op, **arguments)
+
+
+def test_watch_says_when_rules_are_in_force() -> None:
+    lines: list[str] = []
+    asyncio.run(Watcher(RulesDaemon(), lines.append, ask=None, color=False).step())
+    assert "rules: 2 active until" in lines[0]
+
+
+def test_rule_status_lists_use_expiry_and_trusted_places() -> None:
+    now = 1_000_000.0
+    ruleset = parse_rules(RULES, now=now)
+    book = RuleBook()
+    book.load(ruleset, now)
+    book.consume(ruleset.rules[0], now)
+    payload = status_payload(book, ruleset, now + 1)
+    assert payload["active"] is True and payload["trusted"] == ["app:Notes", "https://jobs.example"]
+    text = status_text(payload)
+    lines = text.splitlines()
+    assert lines[0].startswith("2 rules active until ") and ruleset.digest[:12] in lines[0]
+    assert "greenhouse-submit: used 1/10 per 1d; press by job-* at https://boards.example" in text
+    assert "notes-send: used 0/3 per 90m; key by * at app:Notes even after untrusted reads" in text
+    assert lines[-1] == "trusted: app:Notes, https://jobs.example"
+    expired = status_payload(book, ruleset, now + 9 * 3600)
+    assert expired["active"] is False and expired["rules"] == []
+    assert status_text(expired).startswith("no rules are active (the last set expired at ")
+    book.clear()
+    assert status_text(status_payload(book, None, now)) == (
+        "no rules are active; every commit waits for a person"
+    )
+
+
+def test_durations_read_back_as_a_rules_file_writes_them() -> None:
+    assert [duration(s) for s in (86400, 8 * 3600, 5400, 90, 45)] == [
+        "1d", "8h", "90m", "90s", "45s"
+    ]
+
+
+def test_the_apply_sheet_leads_with_what_the_person_must_check() -> None:
+    ruleset = parse_rules(RULES, now=1_000_000.0)
+    reason = sheet_reason(ruleset)
+    assert reason.startswith("apply 2 auto-approval rules until ")
+    assert len(reason) <= REASON_LIMIT
+    assert reason.index(ruleset.digest[:12]) < reason.index("greenhouse-submit")
+    assert "trusted: app:Notes, https://jobs.example" in reason
+
+
+def test_rules_status_without_a_daemon_says_none_are_active(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = Path("/tmp") / f"rs-{os.getpid()}-{tmp_path.name[-6:]}"
+    monkeypatch.setenv("JIAODUAN_HOME", str(home))
+    try:
+        cli.main(["rules", "status"])
+        assert capsys.readouterr().out.startswith("no rules are active")
+        cli.main(["rules", "status", "--json"])
+        assert json.loads(capsys.readouterr().out)["active"] is False
+        cli.main(["rules", "clear"])
+        assert capsys.readouterr().out.startswith("no rules are active")
+        assert list(home.iterdir()) == []
+    finally:
+        home.rmdir()
+
+
+def test_a_bad_rules_file_is_refused_before_reaching_the_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("JIAODUAN_HOME", str(tmp_path / "home"))
+    path = tmp_path / "rules.toml"
+    path.write_text(RULES.replace("https://boards.example", "https://*.example"), encoding="utf-8")
+    for args in (["rules", "apply", str(path)], ["rules", "apply", str(tmp_path / "none")]):
+        with pytest.raises(SystemExit):
+            cli.main(args)
+        assert "INVALID_ARGS" in capsys.readouterr().err
+    assert not (tmp_path / "home").exists()
+
+
+def test_an_auto_approval_entry_carries_its_rule_and_no_gate() -> None:
+    log = ActivityLog()
+    entry = log.note("w1", "auto", "auto-approved g4 by rule r1", "press button Pay",
+                     surface="web:1", rule="r1")
+    assert (entry.gate, entry.rule, entry.ok, entry.surface) == (None, "r1", True, "web:1")
+    assert log.since(0)[0]["summary"] == "auto-approved g4 by rule r1"
+
+
+def test_watch_shows_what_the_agent_read_under_the_gate() -> None:
+    daemon = FakeDaemon()
+    lines: list[str] = []
+    note = "this agent has read untrusted sources: https://evil.example"
+
+    async def ask(_: str) -> str:
+        return ""
+
+    async def scenario() -> None:
+        watcher = Watcher(daemon, lines.append, ask=ask, color=False)
+        daemon.gates = [
+            {"id": "g1", "agent": "w1", "surface": "web:1", "what": "Submit", "notes": [note]}
+        ]
+        await watcher.step()
+
+    asyncio.run(scenario())
+    assert note in "\n".join(lines)

@@ -3,21 +3,27 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
+import json
 import os
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from jiaoduan import cli
 from jiaoduan.adapters.registry import AdapterRegistry
 from jiaoduan.cli.commands import confirm_at_terminal
 from jiaoduan.core.errors import LayerError
 from jiaoduan.core.gate import Gate
 from jiaoduan.core.model import Surface, SurfaceId
+from jiaoduan.core.provenance import Taint
 from jiaoduan.daemon.client import Client
-from jiaoduan.daemon.presence import PresenceCheck
+from jiaoduan.daemon.presence import PresenceCheck, default_presence
 from jiaoduan.daemon.server import Daemon
 from jiaoduan.engine import Engine
 from tests.fakes import FakeBackend, button, form, textbox
@@ -70,18 +76,17 @@ class Person:
 
 
 @asynccontextmanager
-async def daemon(
+async def running(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     backend: Windows | None = None,
     presence: PresenceCheck | None = None,
     idle_seconds: float = 60,
-) -> AsyncIterator[Windows]:
+) -> AsyncIterator[Daemon]:
     home = Path("/tmp") / f"al-{os.getpid()}-{tmp_path.name[-6:]}"
     home.mkdir(mode=0o700, exist_ok=True)
     monkeypatch.setenv("JIAODUAN_HOME", str(home))
-    backend = backend or Windows()
-    engine = Engine({"fake": backend}, gate=Gate(), adapters=AdapterRegistry(()))
+    engine = Engine({"fake": backend or Windows()}, gate=Gate(), adapters=AdapterRegistry(()))
     server = Daemon(
         engine, idle_seconds=idle_seconds, presence=presence or Person(approves=False)
     )
@@ -92,11 +97,24 @@ async def daemon(
             break
         await asyncio.sleep(0.01)
     try:
-        yield backend
+        yield server
     finally:
         server.stop()
         await task
         home.rmdir()
+
+
+@asynccontextmanager
+async def daemon(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: Windows | None = None,
+    presence: PresenceCheck | None = None,
+    idle_seconds: float = 60,
+) -> AsyncIterator[Windows]:
+    backend = backend or Windows()
+    async with running(tmp_path, monkeypatch, backend, presence, idle_seconds):
+        yield backend
 
 
 def test_four_agents_work_in_parallel_without_conflicts(
@@ -408,3 +426,240 @@ def test_activity_lists_what_agents_changed_and_the_gates_they_hit(
     assert "hunter2" not in json.dumps(activity)
     assert all(e["agent"] == "w1" for e in activity["entries"])
     assert activity["seq"] == len(activity["entries"])
+
+
+RULES = """
+expires = "8h"
+trusted = ["https://jobs.example"]
+
+[[rule]]
+id = "greenhouse-submit"
+agent = "w*"
+where = "https://boards.example"
+action = "press"
+label = "(?i)submit"
+max = 2
+per = "1d"
+"""
+
+CLEAN = Taint(read=(), copied=(), untrusted_copied=())
+
+
+def _submit(server: Daemon, agent: str = "w1") -> None:
+    server.engine.gate.require(
+        agent=agent, surface=SurfaceId("fake:1"), ref=None, action="press",
+        what="press button Submit application", token=None, where="https://boards.example",
+        label="Submit application", taint=CLEAN,
+    )
+
+
+async def _status(operator: Client) -> dict[str, Any]:
+    return dict(json.loads(await operator.call("rules_status", json=True)))
+
+
+def test_rules_apply_loads_nothing_when_the_person_does_not_confirm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = Person(approves=False)
+
+    async def scenario() -> None:
+        async with running(tmp_path, monkeypatch, presence=person) as server, Client(
+            "cli", role="operator", spawn=False
+        ) as operator:
+            with pytest.raises(LayerError) as cancelled:
+                await operator.call("rules_apply", text=RULES)
+            assert cancelled.value.code == "COMMIT_DENIED"
+            assert (await _status(operator))["active"] is False
+            assert not server.engine.gate.rules.active(time.time())
+            with pytest.raises(LayerError) as gated:
+                _submit(server)
+            assert gated.value.code == "COMMIT_GATED"
+            entries = json.loads(await operator.call("activity"))["entries"]
+            refused = [e for e in entries if e["op"] == "rules_apply"]
+            assert len(refused) == 1 and refused[0]["agent"] == "cli"
+            assert refused[0]["ok"] is False and refused[0]["code"] == "COMMIT_DENIED"
+            assert refused[0]["summary"] == "rules were not applied"
+
+    asyncio.run(scenario())
+    assert len(person.asked) == 1
+
+
+def test_rules_apply_on_a_machine_with_no_check_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check = default_presence({}, "linux")
+
+    async def scenario() -> None:
+        async with running(tmp_path, monkeypatch, presence=check) as server, Client(
+            "cli", role="operator", spawn=False
+        ) as operator:
+            with pytest.raises(LayerError) as refused:
+                await operator.call("rules_apply", text=RULES)
+            assert refused.value.code == "PERMISSION_DENIED"
+            assert "JIAODUAN_APPROVE=none" in (refused.value.hint or "")
+            assert not server.engine.gate.rules.active(time.time())
+
+    asyncio.run(scenario())
+
+
+def test_a_bad_rules_file_fails_before_the_person_is_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = Person(approves=True)
+
+    async def scenario() -> None:
+        async with running(tmp_path, monkeypatch, presence=person), Client(
+            "cli", role="operator", spawn=False
+        ) as operator:
+            for text in ("expires = [", RULES.replace("https://boards.example", "https://*")):
+                with pytest.raises(LayerError) as bad:
+                    await operator.call("rules_apply", text=text)
+                assert bad.value.code == "INVALID_ARGS"
+            assert (await _status(operator))["active"] is False
+
+    asyncio.run(scenario())
+    assert person.asked == []
+
+
+def test_applied_rules_approve_a_matching_commit_and_say_so_in_activity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = Person(approves=True)
+
+    async def scenario() -> dict[str, Any]:
+        async with running(tmp_path, monkeypatch, presence=person) as server, Client(
+            "cli", role="operator", spawn=False
+        ) as operator:
+            applied = await operator.call("rules_apply", text=RULES)
+            assert applied.startswith("applied 1 rule until ")
+            _submit(server)
+            status = await _status(operator)
+            assert [(r["id"], r["used"], r["max"]) for r in status["rules"]] == [
+                ("greenhouse-submit", 1, 2)
+            ]
+            snapshot = json.loads(await operator.call("operator_snapshot"))
+            assert snapshot["rules"] == status
+            return dict(json.loads(await operator.call("activity", since=0)))
+
+    activity = asyncio.run(scenario())
+    reason = person.asked[0]
+    digest = hashlib.sha256(RULES.encode()).hexdigest()
+    assert reason.startswith("apply 1 auto-approval rule until ") and "greenhouse-submit" in reason
+    assert digest[:12] in reason and digest[:13] not in reason
+    assert "https://jobs.example" in reason and " until 20" in reason
+    ops = [e["op"] for e in activity["entries"]]
+    assert ops == ["rules_apply", "auto"]
+    auto = activity["entries"][1]
+    assert auto["summary"] == "auto-approved g1 by rule greenhouse-submit"
+    assert auto["agent"] == "w1" and auto["outcome"] == "press button Submit application"
+    assert auto["rule"] == "greenhouse-submit" and auto["gate"] is None
+
+
+def test_editing_the_file_after_apply_changes_nothing_and_a_new_apply_replaces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    person = TouchPerson(approves=True)
+    path = tmp_path / "rules.toml"
+    path.write_text(RULES, encoding="utf-8")
+
+    async def scenario() -> None:
+        async with running(tmp_path, monkeypatch, presence=person) as server, Client(
+            "cli", role="operator", spawn=False
+        ) as operator:
+            await asyncio.to_thread(cli.main, ["rules", "apply", str(path)])
+            path.write_text(RULES.replace("max = 2", "max = 99"), encoding="utf-8")
+            status = await _status(operator)
+            assert status["rules"][0]["max"] == 2
+            assert status["digest"] == hashlib.sha256(RULES.encode()).hexdigest()
+            await operator.call("rules_apply", text=RULES.replace('"greenhouse-submit"', '"b"'))
+            assert [r["id"] for r in (await _status(operator))["rules"]] == ["b"]
+            assert server.engine.gate.rules.active(time.time())
+
+    asyncio.run(scenario())
+    printed = capsys.readouterr()
+    assert printed.out.startswith("applied 1 rule until ")
+    assert "confirm with Touch ID" in printed.err
+    assert len(person.asked) == 2
+
+
+def test_rules_clear_takes_effect_at_once_without_asking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = Person(approves=True)
+
+    async def scenario() -> list[dict[str, Any]]:
+        async with running(tmp_path, monkeypatch, presence=person) as server, Client(
+            "cli", role="operator", spawn=False
+        ) as operator:
+            await operator.call("rules_apply", text=RULES)
+            _submit(server)
+            assert await operator.call("rules_clear") == (
+                "cleared the rules; every commit waits for a person"
+            )
+            with pytest.raises(LayerError) as gated:
+                _submit(server)
+            assert gated.value.code == "COMMIT_GATED"
+            assert (await operator.call("rules_status")).startswith("no rules are active")
+            activity = json.loads(await operator.call("activity", since=0))
+            return list(activity["entries"])
+
+    entries = asyncio.run(scenario())
+    assert len(person.asked) == 1
+    assert [e["op"] for e in entries] == ["rules_apply", "auto", "rules_clear"]
+
+
+def test_the_daemon_stays_up_while_rules_are_active_and_idles_out_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def alive() -> bool:
+        try:
+            async with Client("menu", role="operator", spawn=False) as menu:
+                await menu.call("gate_list")
+        except LayerError:
+            return False
+        return True
+
+    async def scenario() -> float:
+        async with running(
+            tmp_path, monkeypatch, presence=Person(approves=True), idle_seconds=0.3
+        ):
+            async with Client("cli", role="operator", spawn=False) as operator:
+                await operator.call("rules_apply", text=RULES.replace('"8h"', '"1s"'))
+            applied = time.monotonic()
+            await asyncio.sleep(0.6)
+            assert await alive(), "the daemon stopped while rules were in force"
+            while time.monotonic() - applied < 4:
+                if not await alive():
+                    return time.monotonic() - applied
+                await asyncio.sleep(0.05)
+            raise AssertionError("the daemon stayed up after the rules expired")
+
+    assert asyncio.run(scenario()) >= 0.9
+
+
+def test_the_person_sees_what_the_agent_read_before_approving(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    person = Person(approves=True)
+    tainted = Taint(read=("https://evil.example",), copied=(), untrusted_copied=())
+    note = "this agent has read untrusted sources: https://evil.example"
+
+    async def scenario() -> tuple[str, dict[str, Any]]:
+        async with running(tmp_path, monkeypatch, presence=person) as server, Client(
+            "menu", role="operator", spawn=False
+        ) as operator:
+            with pytest.raises(LayerError):
+                server.engine.gate.require(
+                    agent="w1", surface=SurfaceId("fake:1"), ref=None, action="press",
+                    what="press button Submit", token=None, where="https://boards.example",
+                    label="Submit", taint=tainted,
+                )
+            listed = await operator.call("gate_list")
+            snapshot = json.loads(await operator.call("operator_snapshot"))
+            await operator.call("gate_approve", id="g1")
+            return listed, snapshot
+
+    listed, snapshot = asyncio.run(scenario())
+    assert note in listed
+    assert snapshot["gates"][0]["notes"] == [note]
+    assert len(person.asked) == 1 and note in person.asked[0]

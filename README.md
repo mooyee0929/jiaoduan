@@ -72,7 +72,7 @@ jiaoduan doctor              # checks Chrome, permissions, Keychain, approvals a
 
 `init` knows Claude Code, Claude Desktop, Cursor, Antigravity, Gemini CLI, Codex CLI and VS Code; name one with `--client` (for example `jiaoduan init --client codex`). Any other MCP client can launch the `jiaoduan-mcp` command over stdio.
 
-Restart your MCP client and ask it to open a page. The daemon starts on the first tool call and stops after 30 idle minutes.
+Restart your MCP client and ask it to open a page. The daemon starts on the first tool call and stops after 30 idle minutes, unless [auto-approval rules](#auto-approval-rules) are in force.
 
 To follow along, run `jiaoduan watch` in a second terminal. It prints every step agents take, and when one stops at a commit gate it asks you right there: `a` approves (after Touch ID or your password), `r` rejects. On macOS the agent can also call `request_approval`, which shows the Touch ID sheet for its paused action without you switching windows. Chrome runs headless by default; `jiaoduan settings show-browser on` shows it from the next start.
 
@@ -127,6 +127,11 @@ jiaoduan settings show-browser on
 
 # 5. Off by default: let agents look at a surface and use the real pointer (see below)
 jiaoduan settings pointer on
+
+# 6. Let commits that match your rules go ahead while you are away (Touch ID once, see below)
+jiaoduan rules apply rules.toml
+jiaoduan rules status
+jiaoduan rules clear
 ```
 
 Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`; values resolve only on the matching origin and are masked in every reply. Policy is set via `JIAODUAN_COMMIT=ask` (default), `deny`, or `allow`, and `JIAODUAN_NET_GATE=1` adds CDP `Fetch` interception on mutating requests.
@@ -163,6 +168,83 @@ Canvases, games, remote desktops and custom-drawn controls expose nothing to the
 - **Still gated.** A click or drag lands on whatever element the tree shows at that point, and a commit waits for a person as a press would. Where the tree shows nothing, jiaoduan cannot tell what the click does, so it waits for a person too (unless `JIAODUAN_COMMIT=allow`).
 - **Coordinates expire.** Pixels refer to the last `look` of that surface. If the window moved or changed size, `pointer` refuses and asks for a new `look`; it also refuses a point where another app's window is on top.
 - **Pictures are not masked.** Secrets are masked in text, not in pixels.
+
+---
+
+## Auto-Approval Rules
+
+Every commit waits for a person by default, so an agent cannot finish a task that submits something while nobody is at the computer. For unattended runs you can approve a set of rules ahead of time, once, with Touch ID. A commit that a rule covers then goes ahead at once and uses one of that rule's quota; everything else still waits for a person, as before. With no rules applied nothing changes.
+
+```toml
+expires = "8h"                                  # required, at most "24h"
+trusted = ["app:Notes", "https://docs.example.com"]
+
+[[rule]]
+id = "greenhouse-submit"
+agent = "job-*"
+where = "https://boards.greenhouse.io"
+action = "press"
+label = "(?i)submit application"
+max = 10
+per = "1d"
+
+[[rule]]
+id = "contact-form"
+where = "https://example.org"
+action = "adapter:send_contact_message"
+max = 3
+per = "1h"
+```
+
+| Key | Meaning |
+| --- | --- |
+| `expires` | Required. How long the rules last from the moment they are applied, as `90s`, `30m`, `8h` or `1d`; at most `24h`. |
+| `trusted` | Optional. Origins or `app:<name>` entries an agent may read without losing auto-approval (see [Provenance](#provenance)). |
+| `id` | Required and unique. Names the rule in `rules status` and the activity log. |
+| `agent` | Which agents the rule covers, as a pattern with `*`, `?` and `[…]`; `*` when left out. An agent's name is `JIAODUAN_AGENT` from its MCP server's environment, the worker's name under `jiaoduan run`, and `mcp-<pid>` otherwise. |
+| `where` | Required. One exact place: a web origin (`https://host` or `https://host:port`, no path) or a Mac app by its name (`app:Notes`). Wildcards are refused. |
+| `action` | Required. What kind of commit the rule covers; see below. |
+| `label` | Optional. A regular expression searched for in the name of the element that commits (for `key`, the focused element). It is case-sensitive unless it starts with `(?i)`. Left out, any element matches. |
+| `max`, `per` | Required. At most `max` commits in any `per` window, which slides (`per = "1d"` means the last 24 hours, not a calendar day). |
+| `require_clean` | Optional, `true` by default. The rule does not apply once the agent has read an untrusted source or copies one into its input. `false` ignores provenance. |
+
+The actions are:
+
+- `press`: `act` with `press` or `double` on an element jiaoduan treats as a commit.
+- `key`: a `key` chord that would submit a form, such as Enter in a text field.
+- `pointer`: a `pointer` click, double click or drag on a Mac app, landing on an element the tree shows.
+- `adapter:<tool>`: a step marked `commit = true` in the adapter tool of that name, such as `adapter:send_contact_message` for the adapter under [Architecture](#architecture). A `press` rule does not cover adapter steps, and an adapter rule does not cover a plain `press`.
+
+When several rules match a commit, the first one in the file that still has quota is used.
+
+```bash
+jiaoduan rules apply rules.toml   # check the file, then confirm with Touch ID or your password
+jiaoduan rules status             # each rule's use in its window, the expiry, trusted places; --json
+jiaoduan rules clear              # drop every rule at once, no Touch ID
+```
+
+`apply` reports any mistake in the file, naming the rule, before it asks for anything. The daemon then shows the authentication sheet with the number of rules, when they expire and the first 12 hex digits of the file's SHA-256, followed by the rule ids. Only after you pass it are the rules loaded, and only into the daemon's memory. The file is never read again: editing it does nothing until you apply it again, so an agent with a shell cannot widen your rules by editing the file. Applying replaces the rules in force and starts their counts again. `clear` asks for nothing, because it only takes permission away. Every apply, clear and refused apply (a bad file or a cancelled sheet) is written to the activity log, so `watch` shows when someone tried to apply rules and failed.
+
+Rules end when they expire, when you clear them, or when the daemon stops. While they are in force the daemon does not stop after 30 idle minutes, so they do not quietly disappear; after they expire the usual idle stop returns. Each commit a rule approves is written to the activity log as `auto-approved g12 by rule greenhouse-submit`, and `jiaoduan watch` shows it as approved by that rule, not by you. When `watch` connects it also says how many rules are active and until when.
+
+Some commits are never approved by a rule:
+
+- A `pointer` click or drag where the tree shows nothing. jiaoduan cannot tell what it does, so it waits for a person.
+- Anything without an exact `where`. A rule with a wildcard or no `where` is refused when the file is applied, and a commit on a page that has no http(s) origin (`about:blank`, `file:`, `data:`) matches no rule.
+- Anything under `JIAODUAN_COMMIT=deny`. Policy comes first: `deny` refuses every commit whatever the rules say, and `allow` lets every commit through without them.
+
+On Linux there is no authentication sheet yet, so `rules apply` needs `JIAODUAN_APPROVE=none`, like gate approvals. The command then asks on your terminal, but the daemon checks nothing, and any process running as you can apply rules. `jiaoduan doctor` warns about this.
+
+### Provenance
+
+A page can hide instructions that talk an agent into copying data somewhere else. jiaoduan keeps track, per agent, of where the text it hands that agent comes from: `observe`, `read`, `form`, `fetch` and the reply to every action record the page's origin or `app:<name>`. A page with no http(s) origin is recorded by its scheme (`file:`, `data:`, `about:`), so it is never trusted and never the destination. A source is untrusted when it is neither in `trusted` nor the destination of the commit at hand. The destination is left out because an agent has to read the form it fills.
+
+At each commit jiaoduan checks two things:
+
+- **What the agent read.** Once an agent has read any untrusted source, rules with `require_clean = true` stop applying to it, and its commits wait for a person. This lasts as long as the daemon runs, and evicting old text never makes an agent clean again.
+- **What it typed.** Values typed with `act` (`set`, `append`) and `fill` since the last commit on that surface are compared with the text the agent read. A run of 40 characters (after Unicode NFKC, case folding and collapsing whitespace) that also appears in a source other than the destination counts as copied from it, and the gate message names every source the input copies, marking the untrusted ones. `{{secret:…}}` and `{{totp:…}}` placeholders are cut out before anything is compared. Typed values stay only in the daemon's memory until the surface commits or is released, and are never written to traces or the activity log.
+
+When a commit waits for a person, the `COMMIT_GATED` message says what jiaoduan found, for example `…; the input copies text from https://forum.example (untrusted), app:Notes; this agent has read untrusted sources: https://forum.example`. These notes appear with or without rules; with none applied, nothing is trusted. The agent gets them, and so do you: the authentication sheet, `jiaoduan gate list` and `watch` show them after the gate's description. The sheet is one line of at most 160 characters, so a long description can push the notes off its end; `watch` and `gate list` always show them in full.
 
 ---
 
@@ -307,6 +389,12 @@ Run with `jiaoduan run plan.toml`. Workers share one browser with per-surface cl
 
 - **Reading a value back ≠ server persistence.** That is why actions report an `evidence` level rather than a blind `"verified"` flag.
 - **Commit gates are defense in depth.** Label/submit heuristics plus optional CDP `Fetch` interception (`JIAODUAN_NET_GATE=1`) catch most mutations, while approvals need Touch ID or the login password, asked by the daemon itself. Linux has no such sheet yet: there `JIAODUAN_APPROVE=none` must be set, and then any process running as you, an agent with a shell included, can approve.
+- **Provenance catches copies, not paraphrases.** Text the model rewrote before typing it is not recognised. Only verbatim runs of 40 or more normalised characters count, so input typed in pieces shorter than 40 characters escapes the copy check; the check on what the agent read still applies.
+- **Provenance sees only what passes through jiaoduan.** Text an agent got through its shell, another MCP tool or its own memory is not tracked, so reading it does not stop auto-approval.
+- **Mac apps are named, not identified.** A rule or trusted entry says `app:Notes`, the app's name, not its bundle id, so another app with the same name matches it too.
+- **Choosing an option is not typed input.** An option picked with `act` `select` is not compared with what the agent read (values passed to `fill` are, whatever the field).
+- **Agent names are not proof.** A rule's `agent` pattern tells your own agents apart; any process running as you can connect to the daemon under any name.
+- **Rules on Linux have no person check.** Like approvals, `jiaoduan rules apply` needs `JIAODUAN_APPROVE=none` there, and then any process running as you can apply rules.
 - **Requires an accessibility tree or extractable DOM.** Canvas-drawn games and scanned images return `NO_ACCESSIBLE_TREE` rather than faking success.
 - **No CAPTCHA solving or bot-evasion.** Challenge pages surface cleanly in `observe` for a human to handle via `jiaoduan login`.
 - **Platforms:** Web on macOS & Linux (`--remote-debugging-pipe`); native apps on macOS.
