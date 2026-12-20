@@ -4,6 +4,8 @@ All notable changes to jiaoduan are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
 ### Added
 
 - **Native apps:** the menu bar is part of every app's tree. A closed menu shows only its title; pressing it opens the menu in the tree, without showing anything on screen, and pressing an item runs it. The Apple menu is left out, and menu items bound to Command-Q or Command-W are refused like those key chords.
@@ -43,5 +45,6 @@ The first public release.
 - **JiaoduanMenu:** a macOS menu bar app for approving gates, watching a live picture of each tab with the steps agents took, managing secrets, signing in to sites and running checks, with a first-launch setup guide. Each GitHub release carries a universal (Apple silicon and Intel) build; it is not signed with a Developer ID yet.
 - **Benchmark:** a published comparison against screenshot and snapshot agents on ten tasks (`bench/`).
 
-[Unreleased]: https://github.com/mooyee0929/jiaoduan/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mooyee0929/jiaoduan/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/mooyee0929/jiaoduan/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mooyee0929/jiaoduan/releases/tag/v0.1.0
