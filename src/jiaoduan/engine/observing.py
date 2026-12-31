@@ -60,17 +60,20 @@ async def observe(
                 )
                 nodes, _ = await engine.read_surface(agent, chosen)
                 lines, total = prune.search_text(nodes, query, role)
+        human = await engine.human_check(chosen)
     if not nodes:
         raise LayerError(
             NO_ACCESSIBLE_TREE, f"{chosen} exposes no accessible elements",
-            hint="canvas-drawn or empty UI cannot be driven through this layer",
+            hint=human.line() if human
+            else "canvas-drawn or empty UI cannot be driven through this layer",
         )
     header = f'{chosen} {render.quote(info.title, 80)} {info.location[:160]}'
+    note = f"\n{human.line()}" if human else ""
     if query:
         lines, total = prune.search_text(nodes, query, role)
         limit = prune.SEARCH_LIMIT
         shown = f"{limit} of {total} matches" if total > limit else f"{total} matches"
-        found = engine.mask("\n".join([f"{header} | {shown}", *lines]))
+        found = engine.mask("\n".join([f"{header} | {shown}{note}", *lines]))
         return engine.received(agent, info, found)
     scoped = prune.subtree(nodes, engine.state(agent).refs.lookup(root).ref) if root else nodes
     try:
@@ -83,7 +86,7 @@ async def observe(
     if cut:
         summary += f" | INCOMPLETE: first {max_nodes}, narrow with root= or query="
     return engine.received(
-        agent, info, engine.mask(f"{summary}\n{render.nodes_text(shown_nodes)}")
+        agent, info, engine.mask(f"{summary}{note}\n{render.nodes_text(shown_nodes)}")
     )
 
 
@@ -181,7 +184,8 @@ async def wait_result(
                 settle = Settle(True, 0, downloads=backend.downloads(chosen))
             nodes, _ = await engine.read_surface(agent, chosen)
             info = await backend.describe(chosen)
-        result = check(Scene(nodes, info.location, settle, None), expect)
+            human = await engine.human_check(chosen) if "human_check" in expect else None
+        result = check(Scene(nodes, info.location, settle, None, human), expect)
         elapsed = time.monotonic() - started
         if result.ok or elapsed >= limit:
             outcome = "met" if result.ok else "NOT met"

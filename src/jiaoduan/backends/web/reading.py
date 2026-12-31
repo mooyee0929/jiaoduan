@@ -7,11 +7,12 @@ import importlib.resources
 import json
 import logging
 
-from jiaoduan.backends.web.cdp import CdpError, Session
+from jiaoduan.backends.web.cdp import CdpError, CdpTimeout, Session
 from jiaoduan.backends.web.page import JsonObject, Page, content_box
-from jiaoduan.backends.web.scripts import WORLD
+from jiaoduan.backends.web.scripts import HUMAN_CHECK_JS, WORLD
 from jiaoduan.backends.web.tree import WebHandle, convert, dom_facts, mark_clickable
 from jiaoduan.core.errors import NOT_ACTIONABLE, LayerError
+from jiaoduan.core.humancheck import HumanCheck, classify
 from jiaoduan.core.model import RawNode, Role
 
 log = logging.getLogger(__name__)
@@ -19,6 +20,7 @@ log = logging.getLogger(__name__)
 _READ_ATTEMPTS = 4
 _READ_RETRY = 0.1
 _PREVIEW_TIMEOUT = 5.0
+_HUMAN_CHECK_TIMEOUT = 2.0
 
 
 async def read_tree(page: Page) -> list[RawNode]:
@@ -194,3 +196,29 @@ async def file_inputs(page: Page) -> list[WebHandle]:
             if "contentDocument" in node:
                 stack.append(node["contentDocument"])
     return found
+
+
+async def human_check(page: Page) -> HumanCheck | None:
+    """The human check the tab is stuck on. While the page loads, the last answer stands."""
+    if page.tracker.pending_dialog is not None or page.tracker.loading:
+        return page.human_check
+    top, *framed = await asyncio.gather(
+        _check_facts(page.session), *(_check_facts(s) for s in page.frames.values())
+    )
+    if top is not None:
+        page.human_check = classify(page.url, [top, *(f for f in framed if f is not None)])
+    return page.human_check
+
+
+async def _check_facts(session: Session) -> JsonObject | None:
+    try:
+        result = await asyncio.wait_for(
+            session.send(
+                "Runtime.evaluate", {"expression": HUMAN_CHECK_JS, "returnByValue": True}
+            ),
+            _HUMAN_CHECK_TIMEOUT,
+        )
+    except (CdpError, CdpTimeout, TimeoutError):
+        return None
+    value = result["result"].get("value")
+    return value if isinstance(value, dict) else None

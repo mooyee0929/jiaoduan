@@ -135,7 +135,7 @@ def build_server(client: Client, pointer: bool | None = None) -> MCPServer[None]
         expect: postconditions such as {"text_visible": "Saved"}, {"value": "x"},
         {"appears": {"role": "button", "name": "Next"}}, {"gone": "Loading"}, {"url": "regex"},
         {"request": {"method": "POST", "url": "regex"}}, {"download": "regex"},
-        {"stable_ms": 500}.
+        {"stable_ms": 500}, {"human_check": false}.
         """
         return await client.call(
             "act", ref=ref, action=action, value=value, expect=expect, gate=gate

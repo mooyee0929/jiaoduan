@@ -44,6 +44,7 @@ from jiaoduan.core.errors import (
     LayerError,
 )
 from jiaoduan.core.gate import Policy
+from jiaoduan.core.humancheck import HumanCheck
 from jiaoduan.core.model import (
     Action,
     ActionKind,
@@ -247,6 +248,9 @@ class WebBackend:
         await page.ready.wait()
         guard_no_dialog(page)
         return await reading.read_tree(page)
+
+    async def human_check(self, surface: SurfaceId) -> HumanCheck | None:
+        return await reading.human_check(self._page(surface))
 
     # Commit facts
 

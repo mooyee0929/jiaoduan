@@ -155,7 +155,7 @@ Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`
 | **Forms** | `form(root?)`, `fill(values)` | Inspect all fields (`text`, `number`, `date`, `range`, `richtext`, `select`, `combobox`, `listbox`, `toggle`, `radio`, `buttons`, `file`) and fill + read back in one call |
 | **Dialogs & Files** | `dialog(accept, text?)`, `downloads()` | Answer pending `alert`/`confirm`/`prompt` dialogs; inspect managed downloads |
 | **Approval** | `request_approval(gate)` | Ask the person to approve this agent's own paused action with Touch ID or their password (macOS); the person decides, and cancelling rejects the gate |
-| **Wait & Flows** | `wait(expect)` | Block until `value`, `checked`, `text_visible`, `appears`, `gone`, `url`, `request`, `download`, or `stable_ms` holds |
+| **Wait & Flows** | `wait(expect)` | Block until `value`, `checked`, `text_visible`, `appears`, `gone`, `url`, `request`, `download`, `stable_ms`, or `human_check` holds |
 | | `tools()`, `call(name, args)`, `report(...)` | Run data-only TOML adapters; report worker results in multi-agent plans |
 | **Pictures & Pointer** (off by default) | `look(surface?, width?)` | A JPEG of a tab's viewport or an app's front window, for what the tree cannot show |
 | | `pointer(action, x, y, to?, lines?)` | Real `click`, `double`, `right`, `hover`, `drag` or `scroll` at pixels of the last `look` (macOS apps) |
@@ -397,7 +397,7 @@ Run with `jiaoduan run plan.toml`. Workers share one browser with per-surface cl
 - **Agent names are not proof.** A rule's `agent` pattern tells your own agents apart; any process running as you can connect to the daemon under any name.
 - **Rules on Linux have no person check.** Like approvals, `jiaoduan rules apply` needs `JIAODUAN_APPROVE=none` there, and then any process running as you can apply rules.
 - **Requires an accessibility tree or extractable DOM.** Canvas-drawn games and scanned images return `NO_ACCESSIBLE_TREE` rather than faking success.
-- **No CAPTCHA solving or bot-evasion.** Challenge pages surface cleanly in `observe` for a human to handle via `jiaoduan login`.
+- **No CAPTCHA solving or bot-evasion.** `observe`, `act`, `key` and `form` add a `human check [kind]: …` line when a page is stuck on one (Cloudflare, DataDome, hCaptcha, reCAPTCHA, or Google refusing sign-in) and say whether a person can finish it here or the site needs their own Chrome. `wait({"human_check": false})` returns once it is gone.
 - **Platforms:** Web on macOS & Linux (`--remote-debugging-pipe`); native apps on macOS.
 
 ## Development

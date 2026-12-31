@@ -11,6 +11,7 @@ from jiaoduan.backends.web.netgate import NetGate
 from jiaoduan.backends.web.settle import SettleTracker
 from jiaoduan.backends.web.tree import WebHandle
 from jiaoduan.core.errors import DIALOG_OPEN, INVALID_ARGS, NOT_ACTIONABLE, STALE_REF, LayerError
+from jiaoduan.core.humancheck import HumanCheck
 from jiaoduan.core.model import Handle, RawNode, Surface, SurfaceId
 
 JsonObject = dict[str, Any]
@@ -40,6 +41,7 @@ class Page:
     cached_tree: list[RawNode] | None = None
     netgate: NetGate | None = None
     dialog_event: asyncio.Event = field(default_factory=asyncio.Event)
+    human_check: HumanCheck | None = None
 
     def invalidate(self) -> None:
         self.cached_tree = None

@@ -4,6 +4,10 @@ All notable changes to jiaoduan are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Web:** `observe`, `act`, `key` and `form` report a page stuck on a human check as `human check [kind]: …`: a Cloudflare page or unanswered Turnstile, DataDome, hCaptcha, reCAPTCHA, or Google refusing sign-in. `wait({"human_check": false})` holds until it is gone. jiaoduan does not try to pass any of them.
+
 ### Fixed
 
 - **Operator tools:** `jiaoduan login` opens an ordinary Chrome on the agents' profile, with no debugging connection. Google answered "Couldn't sign you in" in the controlled one. The command returns when that Chrome quits, and waits for the daemon's Chrome to let go of the profile first.

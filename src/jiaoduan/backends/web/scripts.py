@@ -18,6 +18,30 @@ OBSERVER_JS = f"""(() => {{
   }}).observe(document, {{subtree: true, childList: true, attributes: true, characterData: true}});
 }})();"""
 
+# What core/humancheck.py needs to know about one document. A Turnstile that passed by itself has
+# filled its response field, so only an empty one is pending.
+HUMAN_CHECK_JS = r"""(() => {
+  if (/(^|\.)(challenges\.cloudflare|hcaptcha|captcha-delivery)\.com$/.test(location.hostname)) {
+    return {};
+  }
+  const all = (selector) => [...document.querySelectorAll(selector)];
+  const shown = (el) => {
+    const box = el.getBoundingClientRect();
+    return box.width >= 60 && box.height >= 40 && box.bottom + scrollY > 0
+      && box.right + scrollX > 0 && getComputedStyle(el).visibility !== 'hidden';
+  };
+  const answered = (name) => all(`[name="${name}"]`).some((el) => el.value);
+  const turnstile = all('[name="cf-turnstile-response"]');
+  return {
+    cloudflare_page: typeof window._cf_chl_opt !== 'undefined'
+      || !!document.querySelector('#cf-error-details'),
+    turnstile_pending: turnstile.length > 0 && turnstile.some((el) => !el.value),
+    hcaptcha_done: answered('h-captcha-response'),
+    recaptcha_done: answered('g-recaptcha-response'),
+    frames: all('iframe').filter(shown).map((el) => el.src),
+  };
+})()"""
+
 # method=get alone does not make a search: Greenhouse's application form is a GET form whose
 # script posts the answers itself. A GET form that asks for personal data is treated as a commit.
 SEARCH_FORM_JS = r"""(form) => {
