@@ -19,10 +19,12 @@ import sys
 import time
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from jiaoduan import __version__
+from jiaoduan.backends.web.attach import chrome_dir
 from jiaoduan.backends.web.backend import WebBackend, WebOptions
 from jiaoduan.backends.web.cdp import CdpDisconnected, CdpError, CdpTimeout
 from jiaoduan.backends.web.launch import default_profile
@@ -43,7 +45,7 @@ from jiaoduan.daemon.activity import WATCHED_OPS, ActivityLog
 from jiaoduan.daemon.presence import TOUCH_ID, PresenceCheck, default_presence
 from jiaoduan.daemon.rule_views import applied_line, sheet_reason, status_payload, status_text
 from jiaoduan.daemon.settings import load as load_settings
-from jiaoduan.daemon.settings import pointer_enabled
+from jiaoduan.daemon.settings import own_chrome_enabled, pointer_enabled
 from jiaoduan.engine import Engine, jsonable_expect
 
 log = logging.getLogger(__name__)
@@ -85,7 +87,10 @@ def web_options() -> WebOptions:
 
 
 def build_backends() -> dict[str, Backend]:
-    backends: dict[str, Backend] = {"web": WebBackend(web_options())}
+    options = web_options()
+    backends: dict[str, Backend] = {"web": WebBackend(options)}
+    if own_chrome_enabled():
+        backends["chrome"] = WebBackend(replace(options, attach=chrome_dir(), headless=False))
     if sys.platform == "darwin":
         try:
             from jiaoduan.backends.mac.backend import MacBackend
@@ -312,6 +317,9 @@ class Daemon:
     def _operator_ops(self) -> dict[str, Op]:
         engine = self.engine
 
+        async def show(_: str, a: JsonObject) -> str:
+            return await engine.show(str(a["surface"]))
+
         async def gate_list(_: str, __: JsonObject) -> str:
             return engine.gate_list()
 
@@ -371,6 +379,7 @@ class Daemon:
             "shutdown": shutdown, "reports": reports, "operator_snapshot": operator_snapshot,
             "activity": activity, "preview": preview, "rules_apply": rules_apply,
             "rules_status": rules_status, "rules_clear": rules_clear,
+            "show": show,
         }
 
     async def handle(self, agent: str, operator: bool, request: JsonObject) -> JsonObject:

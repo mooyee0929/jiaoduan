@@ -174,6 +174,8 @@ async def _act_locked(
     evidence, more = evidence_for(kind, resolved_value, ref, after, expects)
     warnings += more
     warnings += failed_requests(settle)
+    if (human := await engine.human_check(surface)) is not None:
+        warnings.append(human.line())
     view = replaced_view(after) if effect.page_replaced else None
     text = render.action_text(
         kind.value, target, delivery, evidence, effect, expects, warnings, view
@@ -338,7 +340,9 @@ async def key(
             ))
         after, sync = await engine.read_surface(agent, chosen)
         info = await backend.describe(chosen)
+        human = await engine.human_check(chosen)
     effect = diff(before, after, sync, settle)
+    warnings = failed_requests(settle) + ([human.line()] if human else [])
     view = replaced_view(after) if effect.page_replaced else None
     trace.write(TraceRecord(
         agent=agent, surface=chosen, op="key", ok=True, action=keys,
@@ -346,7 +350,6 @@ async def key(
     ))
     return engine.received(agent, info, engine.mask(
         render.action_text(
-            f"key {keys}", None, delivery, Evidence.NONE, effect, (),
-            failed_requests(settle), view,
+            f"key {keys}", None, delivery, Evidence.NONE, effect, (), warnings, view,
         )
     ))

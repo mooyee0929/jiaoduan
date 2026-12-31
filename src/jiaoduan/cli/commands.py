@@ -32,7 +32,8 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("surfaces", help="list open tabs and apps")
     opened = commands.add_parser("open", help="open a URL or an app")
     opened.add_argument("target")
-    opened.add_argument("--kind", choices=["web", "mac"])
+    opened.add_argument("--kind", choices=["web", "chrome", "mac"],
+                        help="chrome: a tab in your own running Chrome")
     opened.add_argument("--context", help="isolated or named browser context")
 
     nav = commands.add_parser("nav", help="navigate within the current surface")
@@ -77,6 +78,9 @@ def _parser() -> argparse.ArgumentParser:
     dlg.add_argument("decision", choices=["accept", "dismiss"])
     dlg.add_argument("text", nargs="?")
     dlg.add_argument("--surface")
+
+    shown = commands.add_parser("show", help="bring a tab and its Chrome to the front, for you")
+    shown.add_argument("surface")
 
     dl = commands.add_parser("downloads", help="list downloads on the current surface")
     dl.add_argument("--surface")
@@ -228,7 +232,7 @@ def confirm_at_terminal(question: str, opener: Callable[[], TextIO] = _open_tty)
 
 async def _dispatch(options: argparse.Namespace) -> str:
     command = options.command
-    role = "operator" if command in {"gate", "daemon"} else "agent"
+    role = "operator" if command in {"gate", "daemon", "show"} else "agent"
     spawn = command != "daemon"
     async with Client(options.agent, role=role, spawn=spawn) as client:
         if command == "surfaces":
@@ -269,6 +273,8 @@ async def _dispatch(options: argparse.Namespace) -> str:
                 "dialog", accept=options.decision == "accept", text=options.text,
                 surface=options.surface,
             )
+        if command == "show":
+            return await client.call("show", surface=options.surface)
         if command == "downloads":
             return await client.call("downloads", surface=options.surface)
         if command == "wait":
@@ -358,9 +364,13 @@ def tabs_lost(listing: str) -> list[str]:
 
 
 async def _login(url: str, force: bool) -> str:
-    """A visible browser on the agents' profile, with no gate, so a person can sign in."""
-    from jiaoduan.backends.web.cdp import Connection
-    from jiaoduan.backends.web.launch import default_profile, launch_chrome
+    """An ordinary, uncontrolled browser on the agents' profile, so a person can sign in."""
+    from jiaoduan.backends.web.launch import (
+        ChromeNotFound,
+        ProfileBusy,
+        default_profile,
+        run_chrome_for_person,
+    )
 
     try:
         async with Client(CLI_AGENT, role="operator", spawn=False) as client:
@@ -370,23 +380,18 @@ async def _login(url: str, force: bool) -> str:
                     SURFACES_OPEN,
                     f"signing in restarts the browser and closes {len(lost)} open tab(s): "
                     + "; ".join(line[:80] for line in lost),
-                    hint="finish or abandon those tabs first, sign in inside the headed daemon "
-                    "window (JIAODUAN_HEADED=1), or pass --force",
+                    hint="finish or abandon those tabs first, or pass --force",
                 )
             await client.call("shutdown")
     except LayerError as exc:
         if exc.code == SURFACES_OPEN:
             raise
         # no daemon was running, which is what login needs
-    await asyncio.sleep(1.0)
-    chrome = await launch_chrome(default_profile(), headless=False, extra_args=(url,))
-    connection = Connection(chrome.transport)
-    closed = asyncio.Event()
-    connection.on_close(closed.set)
-    connection.start()
-    print("Sign in, then close the browser window.")
-    await closed.wait()
-    await chrome.stop()
+    print("Sign in, then quit that Chrome (Cmd-Q on macOS; closing its window is not enough).")
+    try:
+        await run_chrome_for_person(default_profile(), url)
+    except (ChromeNotFound, ProfileBusy) as exc:
+        raise LayerError(BACKEND_UNAVAILABLE, str(exc)) from exc
     return "signed-in state saved to the agent profile"
 
 

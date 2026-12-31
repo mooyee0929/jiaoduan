@@ -110,7 +110,8 @@ JiaoduanMenu approves gates, shows a live picture of every tab with the steps ag
 <summary><b>Everyday operator commands (login, approvals, secrets)</b></summary>
 
 ```bash
-# 1. Sign in once on the dedicated Chrome profile (opens a visible window)
+# 1. Sign in once on the dedicated Chrome profile. This opens an ordinary Chrome that nothing
+#    controls (Google refuses sign-in in a controlled one); quit it with Cmd-Q when done
 jiaoduan login https://example.com
 
 # 2. Watch agents work and approve paused commits as they come (Touch ID or your password)
@@ -154,7 +155,7 @@ Agents pass `{{secret:github_pass}}` or `{{totp:github_2fa}}` to `act` or `fill`
 | **Forms** | `form(root?)`, `fill(values)` | Inspect all fields (`text`, `number`, `date`, `range`, `richtext`, `select`, `combobox`, `listbox`, `toggle`, `radio`, `buttons`, `file`) and fill + read back in one call |
 | **Dialogs & Files** | `dialog(accept, text?)`, `downloads()` | Answer pending `alert`/`confirm`/`prompt` dialogs; inspect managed downloads |
 | **Approval** | `request_approval(gate)` | Ask the person to approve this agent's own paused action with Touch ID or their password (macOS); the person decides, and cancelling rejects the gate |
-| **Wait & Flows** | `wait(expect)` | Block until `value`, `checked`, `text_visible`, `appears`, `gone`, `url`, `request`, `download`, or `stable_ms` holds |
+| **Wait & Flows** | `wait(expect)` | Block until `value`, `checked`, `text_visible`, `appears`, `gone`, `url`, `request`, `download`, `stable_ms`, or `human_check` holds |
 | | `tools()`, `call(name, args)`, `report(...)` | Run data-only TOML adapters; report worker results in multi-agent plans |
 | **Pictures & Pointer** (off by default) | `look(surface?, width?)` | A JPEG of a tab's viewport or an app's front window, for what the tree cannot show |
 | | `pointer(action, x, y, to?, lines?)` | Real `click`, `double`, `right`, `hover`, `drag` or `scroll` at pixels of the last `look` (macOS apps) |
@@ -396,7 +397,8 @@ Run with `jiaoduan run plan.toml`. Workers share one browser with per-surface cl
 - **Agent names are not proof.** A rule's `agent` pattern tells your own agents apart; any process running as you can connect to the daemon under any name.
 - **Rules on Linux have no person check.** Like approvals, `jiaoduan rules apply` needs `JIAODUAN_APPROVE=none` there, and then any process running as you can apply rules.
 - **Requires an accessibility tree or extractable DOM.** Canvas-drawn games and scanned images return `NO_ACCESSIBLE_TREE` rather than faking success.
-- **No CAPTCHA solving or bot-evasion.** Challenge pages surface cleanly in `observe` for a human to handle via `jiaoduan login`.
+- **Working in your own Chrome gives a lot away.** With `jiaoduan settings own-chrome on`, `open(url, kind="chrome")` works in the Chrome you already use (144 or later). You turn on remote debugging at `chrome://inspect/#remote-debugging`, and Chrome asks you to allow each connection. Chrome then grants access to the whole browser; keeping to its own tabs and to http(s) pages is a rule jiaoduan follows, not one Chrome enforces. While that switch is on, any program on the computer can ask to connect, so refuse a question you did not expect. Downloads in that browser are not tracked.
+- **No CAPTCHA solving or bot-evasion.** `observe`, `act`, `key` and `form` add a `human check [kind]: …` line when a page is stuck on one (Cloudflare, DataDome, hCaptcha, reCAPTCHA, or Google refusing sign-in) and say whether a person can finish it here or the site needs their own Chrome. `wait({"human_check": false})` returns once it is gone.
 - **Platforms:** Web on macOS & Linux (`--remote-debugging-pipe`); native apps on macOS.
 
 ## Development

@@ -54,8 +54,12 @@ class Surfaces:
         if backend is None:
             raise LayerError(
                 BACKEND_UNAVAILABLE, f"no {key} backend here",
-                hint="the macOS backend needs the `mac` extra on macOS",
+                hint="the person turns it on with `jiaoduan settings own-chrome on`, for the "
+                "next daemon start" if key == "chrome"
+                else "the macOS backend needs the `mac` extra on macOS",
             )
+        if key in self._started:  # do not wait here while another backend starts
+            return backend
         async with self._start_lock:
             if key not in self._started:
                 await backend.start()

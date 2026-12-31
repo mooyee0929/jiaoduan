@@ -10,8 +10,17 @@ from urllib.parse import urlsplit
 from jiaoduan.adapters.registry import AdapterRegistry
 from jiaoduan.core import prune
 from jiaoduan.core.claims import Claims, SessionLocks
+from jiaoduan.core.errors import NOT_SUPPORTED, LayerError
 from jiaoduan.core.gate import Gate
-from jiaoduan.core.model import Backend, Node, Surface, SurfaceId
+from jiaoduan.core.humancheck import HumanCheck
+from jiaoduan.core.model import (
+    Backend,
+    HumanCheckBackend,
+    Node,
+    Surface,
+    SurfaceId,
+    WindowBackend,
+)
 from jiaoduan.core.provenance import Provenance
 from jiaoduan.core.refs import SyncReport
 from jiaoduan.core.rules import where_of
@@ -82,6 +91,20 @@ class Engine:
     ) -> tuple[list[Node], SyncReport]:
         """A full, fresh reading. Every ref decision is based on one of these."""
         return await self.surfaces.read(agent, surface)
+
+    async def human_check(self, surface: SurfaceId) -> HumanCheck | None:
+        backend = self.backend_for(surface)
+        if not isinstance(backend, HumanCheckBackend):
+            return None
+        return await backend.human_check(surface)
+
+    async def show(self, surface: str) -> str:
+        """For the person: put a surface in front of them, whichever agent holds it."""
+        backend = self.backend_for(SurfaceId(surface))
+        if not isinstance(backend, WindowBackend):
+            raise LayerError(NOT_SUPPORTED, f"{surface} has no tab to show")
+        await backend.show(SurfaceId(surface))
+        return f"showing {surface}"
 
     # Reads
 

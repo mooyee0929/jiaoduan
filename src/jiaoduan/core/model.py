@@ -11,6 +11,7 @@ from enum import IntEnum, StrEnum
 from typing import TYPE_CHECKING, Any, NewType, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from jiaoduan.core.humancheck import HumanCheck
     from jiaoduan.forms.schema import FormSupport
 
 Ref = NewType("Ref", str)
@@ -322,6 +323,20 @@ class BrowserBackend(Backend, Protocol):
     async def wait_stable(self, surface: SurfaceId, quiet_ms: int, timeout: float) -> bool: ...
 
     async def extract_raw(self, surface: SurfaceId, full: bool = False) -> dict[str, Any]: ...
+
+
+@runtime_checkable
+class HumanCheckBackend(Protocol):
+    """A backend that can tell when a page is asking for proof of a person."""
+
+    async def human_check(self, surface: SurfaceId) -> HumanCheck | None: ...
+
+
+@runtime_checkable
+class WindowBackend(Protocol):
+    """A backend whose surfaces a person can be shown on screen."""
+
+    async def show(self, surface: SurfaceId) -> None: ...
 
 
 @dataclass(frozen=True)

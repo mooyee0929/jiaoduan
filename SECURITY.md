@@ -41,4 +41,5 @@ These are documented in the README under *Honest Limits*:
 - Agent names are not authenticated. A process running as you can connect to the daemon under any name, so a rule's `agent` pattern separates well-behaved agents from each other, not from a hostile local process.
 - A Mac app is named in rules by its app name, not its bundle id, so another app with the same name matches the same rules.
 - A process running as your user can read anything your user can, including the Chrome profile jiaoduan uses. jiaoduan does not defend against malware already running as you.
+- With `own-chrome` on and a connection the person allowed, the daemon could reach every tab and sign-in in their Chrome. It attaches only to tabs it opened, but that is its own rule, and a compromised daemon would not keep it.
 - jiaoduan does not solve CAPTCHAs or evade bot detection.

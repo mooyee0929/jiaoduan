@@ -169,7 +169,9 @@ def test_settings_and_init_speak_json_for_the_menu_app(
 ) -> None:
     monkeypatch.setenv("JIAODUAN_HOME", str(tmp_path / "jh"))
     cli.main(["settings", "show-browser", "on", "--json"])
-    assert json.loads(capsys.readouterr().out) == {"show_browser": True, "pointer": False}
+    assert json.loads(capsys.readouterr().out) == {
+        "show_browser": True, "pointer": False, "own_chrome": False,
+    }
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     cli.main(["init", "--client", "cursor", "--dry-run", "--json"])
     rows = json.loads(capsys.readouterr().out)

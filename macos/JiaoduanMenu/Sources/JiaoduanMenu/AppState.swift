@@ -298,7 +298,7 @@ final class AppState: ObservableObject {
         }
         let target = url.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalURL = target.isEmpty ? "about:blank" : target
-        // `jiaoduan login` returns when the person closes the browser window, or at once with
+        // `jiaoduan login` returns when the person quits that Chrome, or at once with
         // a reason (for example, open tabs that a restart would close).
         do {
             _ = try await runProcess(executable: cli, arguments: ["login", finalURL])

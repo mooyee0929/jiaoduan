@@ -4,6 +4,16 @@ All notable changes to jiaoduan are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Your own Chrome (off by default):** after `jiaoduan settings own-chrome on`, agents can open a site with `kind="chrome"` in the Chrome you already use (144 or later). Chrome asks you to allow each connection, and jiaoduan keeps to tabs it opened.
+- **Web:** a page stuck on a Cloudflare, DataDome, hCaptcha, reCAPTCHA or Google sign-in check is reported as `human check [kind]`, and `wait({"human_check": false})` holds until a person has passed it.
+- **CLI:** `jiaoduan show <surface>` brings a tab and its window to the front.
+
+### Fixed
+
+- **CLI:** `jiaoduan login` opens an ordinary Chrome, so Google no longer refuses the sign-in.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

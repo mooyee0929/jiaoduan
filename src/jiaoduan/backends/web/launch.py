@@ -37,9 +37,14 @@ _FIRST_SAFE_FD = 10
 _TARGET_READ_FD = 3
 _TARGET_WRITE_FD = 4
 _GRACE_SECONDS = 3.0
+_PROFILE_FREE_SECONDS = 10.0
 
 
 class ChromeNotFound(RuntimeError):
+    pass
+
+
+class ProfileBusy(RuntimeError):
     pass
 
 
@@ -146,3 +151,56 @@ async def launch_chrome(
     transport = PipeTransport(reply_read, command_write)
     await transport.open()
     return ChromeProcess(pid=pid, transport=transport)
+
+
+def profile_owner(profile: Path) -> int | None:
+    """The pid of the Chrome running on ``profile``, from the lock link Chrome keeps there."""
+    try:
+        pid = int(os.readlink(profile / "SingletonLock").rpartition("-")[2])
+    except (OSError, ValueError):
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        pass
+    return pid
+
+
+async def run_chrome_for_person(
+    profile: Path,
+    url: str,
+    *,
+    chrome: str | None = None,
+    free_within: float = _PROFILE_FREE_SECONDS,
+) -> None:
+    """Open ``url`` in an ordinary Chrome on ``profile`` and return once the person quits it.
+
+    Nothing controls this browser: Google refuses sign-in, and some sites refuse their human
+    check, in a Chrome that has a debugging connection.
+    """
+    deadline = time.monotonic() + free_within
+    # A second Chrome on a profile in use hands its URL to the first one and exits.
+    while (owner := profile_owner(profile)) is not None:
+        if time.monotonic() >= deadline:
+            raise ProfileBusy(f"Chrome (pid {owner}) is still using {profile}; quit it first")
+        await asyncio.sleep(0.1)
+    profile.mkdir(parents=True, mode=0o700, exist_ok=True)
+    process = await asyncio.create_subprocess_exec(
+        chrome or find_chrome(),
+        f"--user-data-dir={profile}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        url,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        await process.wait()
+    finally:
+        if process.returncode is None:
+            process.terminate()
+            await process.wait()

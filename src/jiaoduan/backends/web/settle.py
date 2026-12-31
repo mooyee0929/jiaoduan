@@ -57,6 +57,10 @@ class SettleTracker:
         self.main_frame_id: str | None = None
         self.dom_generation: int = 0
 
+    @property
+    def loading(self) -> bool:
+        return self._loading
+
     def mark(self) -> Mark:
         self._sequence += 1
         return Mark(self._sequence, self._clock())

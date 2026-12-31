@@ -23,10 +23,14 @@ class Settings:
     # Agents get look (pictures of a surface) and pointer (real pointer input), for what the
     # accessibility tree cannot reach.
     pointer: bool = False
+    # Agents may ask to work in tabs of the person's own Chrome, for sites that refuse the one
+    # jiaoduan runs. Chrome still asks the person to allow each connection.
+    own_chrome: bool = False
 
 
 NAMES = tuple(f.name.replace("_", "-") for f in fields(Settings))
 POINTER_ENV = "JIAODUAN_POINTER"
+OWN_CHROME_ENV = "JIAODUAN_OWN_CHROME"
 
 
 def settings_path() -> Path:
@@ -73,10 +77,19 @@ def update(name: str, value: str, path: Path | None = None) -> Settings:
 
 def pointer_enabled(path: Path | None = None) -> bool:
     """JIAODUAN_POINTER wins when set; otherwise the person's saved setting decides."""
-    configured = os.environ.get(POINTER_ENV)
+    return _enabled(POINTER_ENV, "pointer", path)
+
+
+def own_chrome_enabled(path: Path | None = None) -> bool:
+    """JIAODUAN_OWN_CHROME wins when set; otherwise the person's saved setting decides."""
+    return _enabled(OWN_CHROME_ENV, "own_chrome", path)
+
+
+def _enabled(env: str, name: str, path: Path | None) -> bool:
+    configured = os.environ.get(env)
     if configured is not None:
         return configured == "1"
     try:
-        return load(path).pointer
+        return bool(getattr(load(path), name))
     except LayerError:
         return False

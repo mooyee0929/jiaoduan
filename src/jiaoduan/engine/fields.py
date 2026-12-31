@@ -48,7 +48,10 @@ async def form_fields(
 async def form(engine: Engine, agent: str, surface: str | None, root: str | None) -> str:
     chosen, fields = await engine.form_fields(agent, surface, root)
     info = await engine.backend_for(chosen).describe(chosen)
-    return engine.received(agent, info, render_schema(chosen, info.title, fields))
+    text = render_schema(chosen, info.title, fields)
+    if (human := await engine.human_check(chosen)) is not None:
+        text = f"{text}\n{human.line()}"
+    return engine.received(agent, info, text)
 
 
 async def fill_lines(

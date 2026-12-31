@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from jiaoduan.backends.web import attach, reading
 from jiaoduan.backends.web import keys as keymap
-from jiaoduan.backends.web import reading
 from jiaoduan.backends.web.acting import INPUT_TIMEOUT, Actor
 from jiaoduan.backends.web.cdp import CdpDisconnected, CdpError, CdpTimeout, Connection
 from jiaoduan.backends.web.launch import (
@@ -21,6 +21,7 @@ from jiaoduan.backends.web.launch import (
     ChromeProcess,
     default_profile,
     launch_chrome,
+    profile_owner,
 )
 from jiaoduan.backends.web.page import (
     JsonObject,
@@ -35,15 +36,19 @@ from jiaoduan.backends.web.scripts import COMMIT_FACTS_JS, KEY_CONTEXT_JS
 from jiaoduan.backends.web.tabs import Tabs
 from jiaoduan.backends.web.targets import Targets
 from jiaoduan.backends.web.tree import WebHandle
+from jiaoduan.backends.web.window import activate_app
 from jiaoduan.core import paths
 from jiaoduan.core.errors import (
     BACKEND_UNAVAILABLE,
+    INVALID_ARGS,
     NO_SURFACE,
     NOT_ACTIONABLE,
+    NOT_SUPPORTED,
     STALE_REF,
     LayerError,
 )
 from jiaoduan.core.gate import Policy
+from jiaoduan.core.humancheck import HumanCheck
 from jiaoduan.core.model import (
     Action,
     ActionKind,
@@ -80,6 +85,9 @@ class WebOptions:
     net_gate: bool = False
     commit_policy: Policy = Policy.ASK
     downloads_dir: Path | None = None
+    # The profile directory of a person's own running Chrome, to work in tabs of that browser
+    # instead of launching one.
+    attach: Path | None = None
 
 
 def default_options() -> WebOptions:
@@ -101,10 +109,10 @@ def _frontmost_bundle() -> str | None:
 
 
 class WebBackend:
-    name = "web"
-
     def __init__(self, options: WebOptions | None = None) -> None:
         self._options = options or default_options()
+        self.name = "web" if self._options.attach is None else "chrome"
+        self._attach_lock = asyncio.Lock()
         self._chrome: ChromeProcess | None = None
         self._conn: Connection | None = None
         self._forms: FormSupport | None = None
@@ -114,6 +122,8 @@ class WebBackend:
             self._downloads_dir,
             net_gate=self._options.net_gate,
             commit_policy=self._options.commit_policy,
+            prefix=self.name,
+            own_only=self._options.attach is not None,
         )
         self._tabs = Tabs(
             lambda: self._connection, self._targets, page_guard=self._options.page_guard
@@ -128,6 +138,9 @@ class WebBackend:
 
     async def start(self) -> None:
         """Idempotent: a second Chrome on the same profile would hand off to the first and exit."""
+        if self._options.attach is not None:
+            await self._attach(self._options.attach)
+            return
         if self._conn is not None:
             return
         front = None if self._options.headless else _frontmost_bundle()
@@ -165,10 +178,33 @@ class WebBackend:
             await asyncio.sleep(0.5)
             subprocess.run(["open", "-b", front], check=False)
 
+    async def _attach(self, directory: Path) -> None:
+        """Connect to the person's Chrome, or again after they quit it. It is theirs: its
+        download settings stay as they are, and stopping only disconnects."""
+        async with self._attach_lock:
+            if self._conn is not None:
+                if not self._conn.closed:
+                    return
+                self._targets.forget_all()
+                self._conn = None
+            conn = Connection(await attach.connect(directory))
+            conn.start()
+            self._conn = conn
+            self._targets.listen(conn)
+            # Tells us of new tabs, so the ones our tabs open are found, and of title changes.
+            await conn.send(
+                "Target.setDiscoverTargets", {"discover": True, "filter": [{"type": "page"}]}
+            )
+
     async def stop(self) -> None:
-        if self._conn is None or self._chrome is None:
+        if self._conn is None:
             return
         await self._tabs.dispose_contexts(self._conn)
+        if self._chrome is None:
+            await self._conn.close()
+            self._conn = None
+            self._targets.forget_all()
+            return
         try:
             await self._conn.send("Browser.close", timeout=3)
         except (CdpTimeout, CdpDisconnected) as exc:
@@ -202,11 +238,20 @@ class WebBackend:
     async def open(
         self, target: str, *, guard: bool = True, context: str | None = None
     ) -> Surface:
-        page = await self._tabs.open(_as_url(target), guard=guard, context=context)
+        url = self._allowed(_as_url(target))
+        if self._options.attach is not None:
+            await self._attach(self._options.attach)
+        page = await self._tabs.open(url, guard=guard, context=context)
         return describe(page)
 
     async def navigate(self, surface: SurfaceId, target: str) -> None:
-        await self._tabs.navigate(self._page(surface), _as_url(target))
+        await self._tabs.navigate(self._page(surface), self._allowed(_as_url(target)))
+
+    def _allowed(self, url: str) -> str:
+        """In a person's Chrome only web pages: its settings, passwords and files are theirs."""
+        if self._options.attach is not None and not url.lower().startswith(("http://", "https://")):
+            raise LayerError(INVALID_ARGS, f"only http and https pages open in {self.name}: {url}")
+        return url
 
     async def history(self, surface: SurfaceId, action: str) -> str:
         return await self._tabs.history(self._page(surface), action)
@@ -247,6 +292,25 @@ class WebBackend:
         await page.ready.wait()
         guard_no_dialog(page)
         return await reading.read_tree(page)
+
+    async def human_check(self, surface: SurfaceId) -> HumanCheck | None:
+        return await reading.human_check(self._page(surface))
+
+    async def show(self, surface: SurfaceId) -> None:
+        """Bring the tab, and the Chrome it is in, in front of the person."""
+        page = self._page(surface)
+        if self._options.headless:
+            raise LayerError(
+                NOT_SUPPORTED, "this browser has no window",
+                hint="`jiaoduan settings show-browser on`, from the next start",
+            )
+        await page.session.send("Page.bringToFront")
+        attached = self._options.attach
+        pid = profile_owner(attached or self._options.profile)
+        if pid is None or not await asyncio.to_thread(activate_app, pid):
+            raise LayerError(
+                NOT_ACTIONABLE, f"{surface} is the front tab now, but its window did not come up"
+            )
 
     # Commit facts
 

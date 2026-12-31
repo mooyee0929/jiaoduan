@@ -1,0 +1,8 @@
+<!doctype html>
+<title>Apply</title>
+<form>
+  <label>Name <input name="name"></label>
+  <input type="hidden" name="cf-turnstile-response" id="token">
+  <button type="button" onclick="document.getElementById('token').value = 'ok'">Pass</button>
+  <button type="button" onclick="document.getElementById('token').value = ''">Expire</button>
+</form>

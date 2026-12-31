@@ -7,11 +7,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from jiaoduan.core.errors import INVALID_ARGS, LayerError
+from jiaoduan.core.humancheck import HumanCheck
 from jiaoduan.core.model import Evidence, Node, Ref, RequestRecord, Settle, State
 
 KINDS = frozenset({
     "value", "checked", "text_visible", "appears", "gone", "url", "request",
-    "download", "stable_ms",
+    "download", "stable_ms", "human_check",
 })
 
 
@@ -31,6 +32,7 @@ class Scene:
     url: str
     settle: Settle
     target: Ref | None
+    human_check: HumanCheck | None = None
 
 
 def _normal(text: str | None) -> str:
@@ -147,6 +149,15 @@ def _check_stable(scene: Scene, spec: Mapping[str, object]) -> ExpectResult:
     return ExpectResult("stable_ms", ok, detail, Evidence.TREE if ok else Evidence.NONE)
 
 
+def _check_human(scene: Scene, spec: Mapping[str, object]) -> ExpectResult:
+    found = scene.human_check
+    ok = (found is not None) == bool(spec["human_check"])
+    return ExpectResult(
+        "human_check", ok, found.kind if found else "none",
+        Evidence.TREE if ok else Evidence.NONE,
+    )
+
+
 def check(scene: Scene, spec: Mapping[str, object]) -> ExpectResult:
     kinds = KINDS & set(spec)
     if len(kinds) != 1:
@@ -168,4 +179,6 @@ def check(scene: Scene, spec: Mapping[str, object]) -> ExpectResult:
         return _check_download(scene, spec)
     if kind == "stable_ms":
         return _check_stable(scene, spec)
+    if kind == "human_check":
+        return _check_human(scene, spec)
     return _check_presence(scene, spec, kind)
