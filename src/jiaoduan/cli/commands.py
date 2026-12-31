@@ -358,9 +358,13 @@ def tabs_lost(listing: str) -> list[str]:
 
 
 async def _login(url: str, force: bool) -> str:
-    """A visible browser on the agents' profile, with no gate, so a person can sign in."""
-    from jiaoduan.backends.web.cdp import Connection
-    from jiaoduan.backends.web.launch import default_profile, launch_chrome
+    """An ordinary, uncontrolled browser on the agents' profile, so a person can sign in."""
+    from jiaoduan.backends.web.launch import (
+        ChromeNotFound,
+        ProfileBusy,
+        default_profile,
+        run_chrome_for_person,
+    )
 
     try:
         async with Client(CLI_AGENT, role="operator", spawn=False) as client:
@@ -370,23 +374,18 @@ async def _login(url: str, force: bool) -> str:
                     SURFACES_OPEN,
                     f"signing in restarts the browser and closes {len(lost)} open tab(s): "
                     + "; ".join(line[:80] for line in lost),
-                    hint="finish or abandon those tabs first, sign in inside the headed daemon "
-                    "window (JIAODUAN_HEADED=1), or pass --force",
+                    hint="finish or abandon those tabs first, or pass --force",
                 )
             await client.call("shutdown")
     except LayerError as exc:
         if exc.code == SURFACES_OPEN:
             raise
         # no daemon was running, which is what login needs
-    await asyncio.sleep(1.0)
-    chrome = await launch_chrome(default_profile(), headless=False, extra_args=(url,))
-    connection = Connection(chrome.transport)
-    closed = asyncio.Event()
-    connection.on_close(closed.set)
-    connection.start()
-    print("Sign in, then close the browser window.")
-    await closed.wait()
-    await chrome.stop()
+    print("Sign in, then quit that Chrome (Cmd-Q on macOS; closing its window is not enough).")
+    try:
+        await run_chrome_for_person(default_profile(), url)
+    except (ChromeNotFound, ProfileBusy) as exc:
+        raise LayerError(BACKEND_UNAVAILABLE, str(exc)) from exc
     return "signed-in state saved to the agent profile"
 
 

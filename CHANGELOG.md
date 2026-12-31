@@ -4,6 +4,10 @@ All notable changes to jiaoduan are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **Operator tools:** `jiaoduan login` opens an ordinary Chrome on the agents' profile, with no debugging connection. Google answered "Couldn't sign you in" in the controlled one. The command returns when that Chrome quits, and waits for the daemon's Chrome to let go of the profile first.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

@@ -110,7 +110,8 @@ JiaoduanMenu approves gates, shows a live picture of every tab with the steps ag
 <summary><b>Everyday operator commands (login, approvals, secrets)</b></summary>
 
 ```bash
-# 1. Sign in once on the dedicated Chrome profile (opens a visible window)
+# 1. Sign in once on the dedicated Chrome profile. This opens an ordinary Chrome that nothing
+#    controls (Google refuses sign-in in a controlled one); quit it with Cmd-Q when done
 jiaoduan login https://example.com
 
 # 2. Watch agents work and approve paused commits as they come (Touch ID or your password)
