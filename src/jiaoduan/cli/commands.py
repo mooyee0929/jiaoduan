@@ -79,6 +79,9 @@ def _parser() -> argparse.ArgumentParser:
     dlg.add_argument("text", nargs="?")
     dlg.add_argument("--surface")
 
+    shown = commands.add_parser("show", help="bring a tab and its Chrome to the front, for you")
+    shown.add_argument("surface")
+
     dl = commands.add_parser("downloads", help="list downloads on the current surface")
     dl.add_argument("--surface")
 
@@ -229,7 +232,7 @@ def confirm_at_terminal(question: str, opener: Callable[[], TextIO] = _open_tty)
 
 async def _dispatch(options: argparse.Namespace) -> str:
     command = options.command
-    role = "operator" if command in {"gate", "daemon"} else "agent"
+    role = "operator" if command in {"gate", "daemon", "show"} else "agent"
     spawn = command != "daemon"
     async with Client(options.agent, role=role, spawn=spawn) as client:
         if command == "surfaces":
@@ -270,6 +273,8 @@ async def _dispatch(options: argparse.Namespace) -> str:
                 "dialog", accept=options.decision == "accept", text=options.text,
                 surface=options.surface,
             )
+        if command == "show":
+            return await client.call("show", surface=options.surface)
         if command == "downloads":
             return await client.call("downloads", surface=options.surface)
         if command == "wait":

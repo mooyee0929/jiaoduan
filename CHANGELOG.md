@@ -7,6 +7,7 @@ All notable changes to jiaoduan are listed here. The format follows [Keep a Chan
 ### Added
 
 - **Your own Chrome (off by default):** `jiaoduan settings own-chrome on` lets agents open a site with `kind="chrome"` in the Chrome a person already uses, with its sign-ins, for sites that refuse the one jiaoduan runs. It uses Chrome's own remote debugging switch (Chrome 144 or later, `chrome://inspect/#remote-debugging`), and Chrome asks the person to allow each connection. jiaoduan works only in tabs it opened and the ones those open, opens only http and https pages, leaves download settings alone, and disconnects without closing the browser.
+- **CLI:** `jiaoduan show <surface>` brings a tab, and the Chrome it is in, to the front for the person.
 - **Web:** `observe`, `act`, `key` and `form` report a page stuck on a human check as `human check [kind]: …`: a Cloudflare page or unanswered Turnstile, DataDome, hCaptcha, reCAPTCHA, or Google refusing sign-in. `wait({"human_check": false})` holds until it is gone. jiaoduan does not try to pass any of them.
 
 ### Fixed

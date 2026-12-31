@@ -317,6 +317,9 @@ class Daemon:
     def _operator_ops(self) -> dict[str, Op]:
         engine = self.engine
 
+        async def show(_: str, a: JsonObject) -> str:
+            return await engine.show(str(a["surface"]))
+
         async def gate_list(_: str, __: JsonObject) -> str:
             return engine.gate_list()
 
@@ -376,6 +379,7 @@ class Daemon:
             "shutdown": shutdown, "reports": reports, "operator_snapshot": operator_snapshot,
             "activity": activity, "preview": preview, "rules_apply": rules_apply,
             "rules_status": rules_status, "rules_clear": rules_clear,
+            "show": show,
         }
 
     async def handle(self, agent: str, operator: bool, request: JsonObject) -> JsonObject:

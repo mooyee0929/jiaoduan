@@ -332,6 +332,13 @@ class HumanCheckBackend(Protocol):
     async def human_check(self, surface: SurfaceId) -> HumanCheck | None: ...
 
 
+@runtime_checkable
+class WindowBackend(Protocol):
+    """A backend whose surfaces a person can be shown on screen."""
+
+    async def show(self, surface: SurfaceId) -> None: ...
+
+
 @dataclass(frozen=True)
 class Frame:
     """Where an image from look sits: its top-left on screen in points, and its scale.
