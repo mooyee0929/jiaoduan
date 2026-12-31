@@ -6,13 +6,13 @@ All notable changes to jiaoduan are listed here. The format follows [Keep a Chan
 
 ### Added
 
-- **Your own Chrome (off by default):** `jiaoduan settings own-chrome on` lets agents open a site with `kind="chrome"` in the Chrome a person already uses, with its sign-ins, for sites that refuse the one jiaoduan runs. It uses Chrome's own remote debugging switch (Chrome 144 or later, `chrome://inspect/#remote-debugging`), and Chrome asks the person to allow each connection. jiaoduan works only in tabs it opened and the ones those open, opens only http and https pages, leaves download settings alone, and disconnects without closing the browser.
-- **CLI:** `jiaoduan show <surface>` brings a tab, and the Chrome it is in, to the front for the person.
-- **Web:** `observe`, `act`, `key` and `form` report a page stuck on a human check as `human check [kind]: …`: a Cloudflare page or unanswered Turnstile, DataDome, hCaptcha, reCAPTCHA, or Google refusing sign-in. `wait({"human_check": false})` holds until it is gone. jiaoduan does not try to pass any of them.
+- **Your own Chrome (off by default):** after `jiaoduan settings own-chrome on`, agents can open a site with `kind="chrome"` in the Chrome you already use (144 or later). Chrome asks you to allow each connection, and jiaoduan keeps to tabs it opened.
+- **Web:** a page stuck on a Cloudflare, DataDome, hCaptcha, reCAPTCHA or Google sign-in check is reported as `human check [kind]`, and `wait({"human_check": false})` holds until a person has passed it.
+- **CLI:** `jiaoduan show <surface>` brings a tab and its window to the front.
 
 ### Fixed
 
-- **Operator tools:** `jiaoduan login` opens an ordinary Chrome on the agents' profile, with no debugging connection. Google answered "Couldn't sign you in" in the controlled one. The command returns when that Chrome quits, and waits for the daemon's Chrome to let go of the profile first.
+- **CLI:** `jiaoduan login` opens an ordinary Chrome, so Google no longer refuses the sign-in.
 
 ## [0.2.0] - 2026-12-20
 
