@@ -48,7 +48,8 @@ async def connect(directory: Path, allow_within: float = _ALLOW_SECONDS) -> WebS
     except HandshakeRefused as exc:
         raise LayerError(
             BACKEND_UNAVAILABLE, f"Chrome refused the connection ({exc})",
-            hint="the person did not allow it; do not retry unless they ask",
+            hint="either the person did not allow it, or Chrome had no window open to ask in: "
+            "ask them to open one; do not retry unless they say so",
         ) from exc
     except OSError as exc:
         raise LayerError(

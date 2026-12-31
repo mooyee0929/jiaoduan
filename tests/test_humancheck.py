@@ -49,3 +49,12 @@ def test_expect_human_check(found: HumanCheck | None, wanted: bool, ok: bool) ->
     result = check(Scene([], APPLY, Settle(True, 0), None, found), {"human_check": wanted})
     assert result.ok is ok
     assert result.evidence is (Evidence.TREE if ok else Evidence.NONE)
+
+
+def test_an_hcaptcha_enclave_on_screen_needs_a_person() -> None:
+    """Lever's kind: hidden until Submit, then shown with the pictures inside it."""
+    src = "https://newassets.hcaptcha.com/captcha/v1/9/static/hcaptcha-enclave.html#frame=enclave&x=1"
+    waiting = classify("https://jobs.lever.co/a/b/apply", [{"frames": [src]}])
+    assert waiting is not None and waiting.kind == "hcaptcha"
+    done = [{"frames": [src], "hcaptcha_done": True}]
+    assert classify("https://jobs.lever.co/a/b/apply", done) is None

@@ -61,7 +61,9 @@ def classify(url: str, documents: Sequence[Mapping[str, object]]) -> HumanCheck 
         host = frame.hostname or ""
         if _host_is(host, "hcaptcha.com"):
             opened = "frame=challenge" in frame.fragment
-            if opened or ("frame=checkbox" in frame.fragment and not document.get("hcaptcha_done")):
+            # An enclave holds the checkbox and the challenge, and is shown when it needs someone.
+            widget = re.search(r"\bframe=(checkbox|enclave)\b", frame.fragment)
+            if opened or (widget and not document.get("hcaptcha_done")):
                 return HCAPTCHA
         if re.match(r"/recaptcha/(api2|enterprise)/", frame.path):
             opened = "/bframe" in frame.path
