@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-_USE_CHROME = "use the person's own Chrome for this site"
+_USE_CHROME = "open this site in the person's own Chrome (kind=chrome)"
 _ASK = 'ask the person to complete it, then wait({"human_check": false})'
 
 

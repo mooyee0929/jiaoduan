@@ -32,7 +32,8 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("surfaces", help="list open tabs and apps")
     opened = commands.add_parser("open", help="open a URL or an app")
     opened.add_argument("target")
-    opened.add_argument("--kind", choices=["web", "mac"])
+    opened.add_argument("--kind", choices=["web", "chrome", "mac"],
+                        help="chrome: a tab in your own running Chrome")
     opened.add_argument("--context", help="isolated or named browser context")
 
     nav = commands.add_parser("nav", help="navigate within the current surface")

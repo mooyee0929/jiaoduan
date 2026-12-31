@@ -82,10 +82,12 @@ def build_server(client: Client, pointer: bool | None = None) -> MCPServer[None]
     @_guarded
     async def open(
         target: str,
-        kind: Literal["web", "mac"] | None = None,
+        kind: Literal["web", "chrome", "mac"] | None = None,
         context: str | None = None,
     ) -> str:
-        """Open a URL or an app and observe it. context="isolated" or a name isolates cookies."""
+        """Open a URL or an app and observe it. context="isolated" or a name isolates cookies.
+        kind="chrome" opens the URL in the person's own Chrome, with their sign-ins, after Chrome
+        asks them to allow it; only for a site that refuses the usual one."""
         return await client.call("open", target=target, kind=kind, context=context)
 
     @server.tool()

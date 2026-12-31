@@ -29,8 +29,14 @@ class Targets:
         *,
         net_gate: bool,
         commit_policy: Policy,
+        prefix: str = "web",
+        own_only: bool = False,
     ) -> None:
+        """``own_only``: the browser is a person's, so only tabs opened here become Pages."""
         self._connection = connection
+        self._prefix = prefix
+        self._own_only = own_only
+        self._own: set[str] = set()
         self._downloads_dir = downloads_dir
         self._net_gate = net_gate
         self._commit_policy = commit_policy
@@ -41,6 +47,7 @@ class Targets:
 
     def listen(self, conn: Connection) -> None:
         conn.on("Target.attachedToTarget", self._on_attached)
+        conn.on("Target.targetCreated", self._on_created)
         conn.on("Target.detachedFromTarget", self._on_detached)
         conn.on("Target.targetInfoChanged", self._on_target_changed)
         conn.on("Browser.downloadWillBegin", self._on_download_begin)
@@ -60,12 +67,33 @@ class Targets:
         if context_id is not None:
             params["browserContextId"] = context_id
         created = await self._connection().send("Target.createTarget", params)
+        if self._own_only:
+            await self._attach_own(str(created["targetId"]))
         for _ in range(200):
             page = self.by_target.get(created["targetId"])
             if page is not None:
                 return page
             await asyncio.sleep(0.01)
         raise LayerError(BACKEND_UNAVAILABLE, "the new window did not attach")
+
+    def forget_all(self) -> None:
+        """The connection is gone, and every session with it."""
+        self.pages.clear()
+        self.by_target.clear()
+        self._own.clear()
+
+    async def _attach_own(self, target_id: str) -> None:
+        if target_id not in self._own:
+            self._own.add(target_id)
+            await self._connection().send(
+                "Target.attachToTarget", {"targetId": target_id, "flatten": True}
+            )
+
+    def _on_created(self, params: JsonObject) -> None:
+        """A tab one of our tabs opened is ours too; the person's own tabs never are."""
+        info = params["targetInfo"]
+        if self._own_only and info["type"] == "page" and info.get("openerId") in self.by_target:
+            self._spawn(self._attach_own(str(info["targetId"])))
 
     def _spawn(self, work: Awaitable[None]) -> None:
         async def runner() -> None:
@@ -80,10 +108,10 @@ class Targets:
 
     def _on_attached(self, params: JsonObject) -> None:
         info = params["targetInfo"]
-        if info["type"] != "page":
+        if info["type"] != "page" or (self._own_only and info["targetId"] not in self._own):
             return
         session = self._connection().session(params["sessionId"])
-        surface = SurfaceId(f"web:{self._next_surface}")
+        surface = SurfaceId(f"{self._prefix}:{self._next_surface}")
         self._next_surface += 1
         opener_id = info.get("openerId")
         page = Page(
